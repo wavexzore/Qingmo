@@ -1,0 +1,1689 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Qingmo · 右键格式菜单与选区悬浮栏高保真原型</title>
+<style>
+  :root {
+    --font-sans: "Avenir Next", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
+    --font-serif: "Iowan Old Style", "Source Han Serif SC", "Songti SC", "Noto Serif CJK SC", Georgia, serif;
+    --font-mono: "SF Mono", "JetBrains Mono", Menlo, monospace;
+
+    --paper: #f4efe5;
+    --surface: #fbf8f1;
+    --surface-raised: #fffdf8;
+    --surface-muted: #ece5d8;
+    --ink: #1d1c19;
+    --ink-muted: #6f675b;
+    --ink-faint: #938a7c;
+    --line: rgba(48, 42, 32, 0.14);
+    --line-strong: rgba(48, 42, 32, 0.24);
+    --accent: #2c6a5a;
+    --accent-strong: #1f5145;
+    --accent-soft: rgba(44, 106, 90, 0.12);
+    --danger: #a33a2b;
+    --warning: #8a641c;
+    --highlight: rgba(214, 178, 94, 0.32);
+    --shadow-menu: 0 18px 40px rgba(20, 18, 14, 0.18), 0 2px 6px rgba(20, 18, 14, 0.08);
+    --shadow-frame: 0 24px 70px rgba(53, 43, 27, 0.12), 0 2px 8px rgba(53, 43, 27, 0.05);
+    --z-menu: 60;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 16px;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  [data-theme="dark"] {
+    --paper: #151714;
+    --surface: #1c1f1b;
+    --surface-raised: #23271f;
+    --surface-muted: #20241e;
+    --ink: #ece7dc;
+    --ink-muted: #b4ada0;
+    --ink-faint: #857e72;
+    --line: rgba(236, 231, 220, 0.14);
+    --line-strong: rgba(236, 231, 220, 0.24);
+    --accent: #7fb5a2;
+    --accent-strong: #a5d0c1;
+    --accent-soft: rgba(127, 181, 162, 0.16);
+    --danger: #e08b7c;
+    --warning: #d4ac63;
+    --highlight: rgba(212, 172, 99, 0.24);
+    --shadow-menu: 0 22px 48px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.35);
+    --shadow-frame: 0 30px 80px rgba(0, 0, 0, 0.45);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  button { font: inherit; color: inherit; }
+  kbd {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--ink-faint);
+    letter-spacing: 0.02em;
+  }
+
+  .frame {
+    display: grid;
+    grid-template-rows: 38px minmax(0, 1fr) 28px;
+    height: 100vh;
+    background: var(--paper);
+  }
+
+  .titlebar {
+    display: grid;
+    grid-template-columns: 248px 1fr 316px;
+    align-items: center;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface) 82%, transparent);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    user-select: none;
+  }
+
+  .traffic { display: flex; gap: 7px; padding-left: 16px; }
+  .traffic i {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--line-strong);
+  }
+  .traffic i:nth-child(1) { background: #e0897b; }
+  .traffic i:nth-child(2) { background: #d9b26a; }
+  .traffic i:nth-child(3) { background: #8fb08a; }
+
+  .crumbs {
+    justify-self: center;
+    display: flex; align-items: center; gap: 8px;
+    color: var(--ink-faint); font-size: 11.5px;
+  }
+  .crumbs b { color: var(--ink-muted); font-weight: 500; }
+
+  .title-actions { display: flex; justify-content: flex-end; gap: 6px; padding-right: 12px; }
+  .ghost {
+    border: 1px solid transparent; background: transparent; border-radius: var(--radius-sm);
+    padding: 4px 8px; color: var(--ink-muted); cursor: pointer;
+  }
+  .ghost:hover { background: var(--surface-muted); color: var(--ink); }
+  .ghost[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-strong); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+
+  .body { display: grid; grid-template-columns: 248px minmax(0, 1fr) 316px; min-height: 0; }
+
+  .sidebar {
+    border-right: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface) 55%, var(--paper));
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; padding: 18px 16px 12px; }
+  .brand-mark {
+    width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+    background: var(--accent); color: var(--surface-raised);
+    font-family: var(--font-serif); font-size: 16px; font-weight: 600;
+  }
+  .brand-name { font-family: var(--font-serif); font-size: 15px; letter-spacing: 0.04em; }
+  .brand-sub { font-size: 10px; color: var(--ink-faint); letter-spacing: 0.12em; text-transform: uppercase; }
+
+  .side-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 12px 16px 6px; color: var(--ink-faint); font-size: 10.5px;
+    letter-spacing: 0.12em; text-transform: uppercase;
+  }
+
+  .tree { padding: 0 8px; overflow: auto; min-height: 0; flex: 1; }
+  .tree-row {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 8px; border-radius: var(--radius-sm);
+    color: var(--ink-muted); cursor: default; white-space: nowrap;
+  }
+  .tree-row:hover { background: var(--surface-muted); }
+  .tree-row.active { background: var(--accent-soft); color: var(--ink); }
+  .tree-row .ico { width: 14px; text-align: center; color: var(--ink-faint); font-size: 11px; }
+  .tree-row .name { overflow: hidden; text-overflow: ellipsis; }
+  .tree-row .dot { margin-left: auto; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+  .tree-row.depth-1 { padding-left: 24px; }
+  .tree-row.depth-2 { padding-left: 38px; }
+
+  .side-foot {
+    margin: 10px; padding: 10px 12px; border: 1px dashed var(--line);
+    border-radius: var(--radius-md); color: var(--ink-faint); font-size: 10.5px; line-height: 1.6;
+  }
+  .side-foot b { color: var(--ink-muted); font-weight: 500; }
+
+  .stage {
+    min-width: 0; min-height: 0; overflow: auto;
+    background:
+      radial-gradient(1200px 500px at 50% -10%, color-mix(in srgb, var(--surface) 55%, transparent), transparent 70%),
+      var(--paper);
+    position: relative;
+  }
+
+  .doc {
+    max-width: 72ch;
+    margin: 0 auto;
+    padding: 72px 48px 160px;
+    outline: none;
+    caret-color: var(--accent);
+  }
+
+  .doc-meta { display: flex; gap: 10px; align-items: center; color: var(--ink-faint); font-size: 11px; letter-spacing: 0.06em; }
+  .doc-meta .pill { border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; }
+  .doc h1 {
+    font-family: var(--font-serif); font-weight: 600; font-size: clamp(34px, 4vw, 46px);
+    line-height: 1.18; letter-spacing: -0.015em; margin: 18px 0 10px;
+  }
+  .doc .byline { color: var(--ink-faint); font-size: 12px; margin-bottom: 38px; }
+  .doc p, .doc li { font-family: var(--font-serif); font-size: 17.5px; line-height: 1.86; margin: 0 0 1.15em; }
+  .doc p.lead::first-letter {
+    float: left; font-size: 3.2em; line-height: 0.86; padding: 0.08em 0.12em 0 0; color: var(--accent-strong);
+  }
+  .doc h2 {
+    font-family: var(--font-serif); font-size: 24px; font-weight: 600; letter-spacing: -0.01em;
+    margin: 2.2em 0 0.7em; padding-bottom: 0.3em; border-bottom: 1px solid var(--line);
+  }
+  .doc blockquote {
+    margin: 1.8em 0; padding: 2px 0 2px 20px; border-left: 2px solid var(--accent);
+    color: var(--ink-muted); font-family: var(--font-serif); font-style: italic;
+  }
+  .doc blockquote p { margin: 0; }
+  .doc ul { padding-left: 1.25em; }
+  .doc li::marker { color: var(--accent); }
+  .doc mark { background: var(--highlight); color: inherit; padding: 0 2px; border-radius: 2px; }
+  .doc code.inline {
+    font-family: var(--font-mono); font-size: 0.82em; padding: 0.12em 0.34em;
+    border: 1px solid var(--line); border-radius: 5px; background: var(--surface);
+  }
+  .doc a { color: var(--accent-strong); text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent); text-underline-offset: 3px; }
+  .doc .task { list-style: none; margin-left: -1.1em; }
+  .doc .task input { accent-color: var(--accent); margin-right: 8px; }
+
+  .doc pre {
+    margin: 1.6em 0; padding: 16px 18px; border-radius: var(--radius-md);
+    background: var(--surface-muted); border: 1px solid var(--line);
+    font-family: var(--font-mono); font-size: 12.5px; line-height: 1.7; overflow: auto;
+  }
+  .doc pre .file {
+    display: flex; align-items: center; gap: 8px; margin: -16px -18px 12px;
+    padding: 7px 12px; border-bottom: 1px solid var(--line);
+    color: var(--ink-faint); font-family: var(--font-sans); font-size: 10.5px; letter-spacing: 0.08em;
+  }
+  .doc pre code { font-family: inherit; }
+
+  .selection-chip {
+    position: fixed; z-index: 20; pointer-events: none;
+    background: var(--accent-strong); color: var(--surface-raised);
+    font-size: 10px; padding: 2px 7px; border-radius: 999px;
+    transform: translate(-50%, -130%); opacity: 0; transition: opacity 120ms var(--ease);
+  }
+  .selection-chip.show { opacity: 1; }
+
+  .inspector {
+    border-left: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface) 72%, var(--paper));
+    overflow: auto; padding: 16px 16px 40px;
+  }
+  .insp-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .insp-title h2 { margin: 0; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-faint); font-weight: 600; }
+  .insp-note { color: var(--ink-faint); font-size: 11px; line-height: 1.6; margin: 0 0 14px; }
+
+  .group { border-top: 1px solid var(--line); padding: 13px 0 15px; }
+  .group h3 { margin: 0 0 9px; font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-faint); font-weight: 600; }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .btn {
+    border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius-sm);
+    padding: 7px 9px; text-align: left; cursor: pointer; color: var(--ink-muted); font-size: 11px;
+    transition: background 120ms var(--ease), border-color 120ms var(--ease), color 120ms var(--ease);
+  }
+  .btn:hover { background: var(--surface-raised); border-color: var(--line-strong); color: var(--ink); }
+  .btn.active { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-soft); color: var(--accent-strong); }
+
+  .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 0; color: var(--ink-muted); font-size: 11.5px; }
+  .switch { position: relative; width: 30px; height: 18px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface-muted); cursor: pointer; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--ink-faint); transition: transform 140ms var(--ease), background 140ms var(--ease); }
+  .switch[aria-checked="true"] { background: var(--accent-soft); border-color: var(--accent); }
+  .switch[aria-checked="true"]::after { transform: translateX(12px); background: var(--accent); }
+
+  .matrix { display: grid; gap: 5px; font-size: 11px; }
+  .matrix-row { display: grid; grid-template-columns: 74px 1fr; gap: 8px; align-items: center; }
+  .matrix-row span:first-child { color: var(--ink-faint); }
+  .state {
+    border: 1px solid var(--line); border-radius: 5px; padding: 3px 7px; font-family: var(--font-mono); font-size: 10px;
+    color: var(--ink-muted); background: var(--surface);
+  }
+  .state.on { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-soft); color: var(--accent-strong); }
+  .state.mixed { border-color: color-mix(in srgb, var(--warning) 45%, transparent); color: var(--warning); }
+  .state.disabled { opacity: 0.55; text-decoration: line-through; }
+
+  .log { display: grid; gap: 6px; font-size: 10.5px; max-height: 180px; overflow: auto; }
+  .log-row { display: grid; grid-template-columns: 46px 1fr; gap: 8px; color: var(--ink-faint); border-bottom: 1px dashed var(--line); padding-bottom: 5px; }
+  .log-row b { color: var(--ink-muted); font-weight: 500; }
+
+  .statusbar {
+    display: flex; align-items: center; gap: 14px; padding: 0 14px;
+    border-top: 1px solid var(--line); color: var(--ink-faint); font-size: 10.5px;
+    background: var(--surface);
+  }
+  .statusbar .right { margin-left: auto; display: flex; gap: 14px; }
+  .statusbar b { color: var(--ink-muted); font-weight: 500; }
+
+  /* ---------- Menu ---------- */
+  .menu {
+    position: fixed; z-index: var(--z-menu);
+    min-width: 228px; max-width: calc(100vw - 16px); max-height: min(72vh, 500px);
+    overflow-y: auto; padding: 5px;
+    background: var(--surface-raised);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-menu);
+    font-size: 12.5px;
+    opacity: 0; transform: translateY(-4px) scale(0.985); transform-origin: top left;
+    transition: opacity 110ms var(--ease), transform 110ms var(--ease);
+  }
+  .menu.show { opacity: 1; transform: none; }
+  .menu.above { transform-origin: bottom left; }
+  .menu[data-align="end"] { transform-origin: top right; }
+
+  .menu-label {
+    padding: 4px 9px 2px; font-size: 9.5px; letter-spacing: 0.12em;
+    text-transform: uppercase; color: var(--ink-faint);
+  }
+  .menu-item {
+    display: grid; grid-template-columns: 17px 17px minmax(0, 1fr) auto;
+    align-items: center; gap: 7px; min-height: 29px;
+    padding: 3px 8px; border-radius: var(--radius-sm);
+    cursor: default; color: var(--ink); outline: none;
+  }
+  .menu-item[aria-checked="true"] .check { opacity: 1; }
+  .menu-item[aria-checked="mixed"] .check { opacity: 1; }
+  .menu-item[aria-checked="mixed"] .check::before { content: "—"; }
+  .menu-item .check { width: 17px; text-align: center; color: var(--accent-strong); opacity: 0; font-size: 11px; }
+  .menu-item .check::before { content: "✓"; }
+  .menu-item .icon { width: 17px; height: 17px; display: grid; place-items: center; color: var(--ink-muted); }
+  .menu-item .icon svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .menu-item .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .menu-item .arrow { color: var(--ink-faint); font-size: 10px; padding-left: 18px; }
+  .menu-item:hover, .menu-item.active { background: var(--accent); color: var(--surface-raised); }
+  .menu-item:hover .icon, .menu-item:hover .check, .menu-item:hover kbd, .menu-item:hover .arrow,
+  .menu-item.active .icon, .menu-item.active .check, .menu-item.active kbd, .menu-item.active .arrow { color: currentColor; opacity: 1; }
+  .menu-item[aria-disabled="true"] { color: var(--ink-faint); }
+  .menu-item[aria-disabled="true"].active { background: var(--surface-muted); color: var(--ink-muted); }
+  .menu-item[aria-disabled="true"] kbd { opacity: 0.55; }
+  .menu-sep { height: 1px; margin: 4px 7px; background: var(--line); }
+  .menu-item.danger { color: var(--danger); }
+
+  .submenu {
+    position: fixed; z-index: calc(var(--z-menu) + 1);
+    min-width: 208px; padding: 5px;
+    background: var(--surface-raised); border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md); box-shadow: var(--shadow-menu);
+    opacity: 0; transform: translateX(-4px); transition: opacity 110ms var(--ease), transform 110ms var(--ease);
+  }
+  .submenu.show { opacity: 1; transform: none; }
+  .submenu.left { transform: translateX(4px); }
+  .submenu .menu-label { padding-top: 3px; }
+
+  /* ---------- Selection toolbar ---------- */
+  .toolbar {
+    position: fixed; z-index: 70; display: flex; align-items: center; gap: 2px;
+    padding: 4px; width: max-content; max-width: calc(100vw - 16px);
+    background: var(--surface-raised); border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md); box-shadow: var(--shadow-menu);
+    opacity: 0; transform: translateY(4px) scale(0.97);
+    transition: opacity 110ms var(--ease), transform 110ms var(--ease);
+  }
+  .toolbar.show { opacity: 1; transform: none; }
+  .toolbar .tail {
+    position: absolute; left: var(--tail, 50%); bottom: -5px; width: 9px; height: 9px;
+    background: var(--surface-raised); border-right: 1px solid var(--line-strong);
+    border-bottom: 1px solid var(--line-strong); transform: translateX(-50%) rotate(45deg);
+  }
+  .toolbar.below { transform: translateY(-4px) scale(0.97); }
+  .toolbar.below .tail {
+    top: -5px; bottom: auto; transform: translateX(-50%) rotate(225deg);
+  }
+  .toolbar button {
+    width: 28px; height: 28px; display: grid; place-items: center;
+    border: 0; border-radius: var(--radius-sm); background: transparent;
+    color: var(--ink-muted); cursor: default;
+  }
+  .toolbar button:hover { background: var(--surface-muted); color: var(--ink); }
+  .toolbar button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-strong); }
+  .toolbar button[aria-disabled="true"] { opacity: 0.35; }
+  .toolbar button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .toolbar .tsep { width: 1px; height: 18px; margin: 0 3px; background: var(--line); flex: none; }
+
+  .native-menu {
+    position: fixed; z-index: var(--z-menu);
+    min-width: 214px; padding: 4px 0;
+    background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(1.2);
+    backdrop-filter: blur(18px) saturate(1.2);
+    border: 1px solid var(--line-strong); border-radius: 10px;
+    box-shadow: var(--shadow-menu); font-size: 12.5px;
+  }
+  .native-menu div { padding: 5px 14px; }
+  .native-menu div:hover { background: var(--accent); color: var(--surface-raised); }
+  .native-menu .sep { height: 1px; margin: 4px 10px; padding: 0; background: var(--line); }
+  .native-menu .hint { color: var(--ink-faint); font-size: 10px; padding: 3px 14px 5px; }
+
+  .native-tag, .mode-tag {
+    position: fixed; z-index: 70; pointer-events: none;
+    font-size: 10px; letter-spacing: 0.06em;
+    padding: 4px 8px; border-radius: 999px;
+    background: var(--ink); color: var(--paper);
+    box-shadow: var(--shadow-menu);
+  }
+
+  .annot { position: fixed; z-index: 65; pointer-events: none; font-size: 9.5px; color: var(--accent-strong); }
+  .annot .ring { position: absolute; border: 1px dashed color-mix(in srgb, var(--accent) 65%, transparent); border-radius: 8px; }
+  .annot .tag { position: absolute; background: var(--surface-raised); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%) translateY(8px);
+    z-index: 90; background: var(--ink); color: var(--paper);
+    padding: 8px 14px; border-radius: var(--radius-md); font-size: 11.5px;
+    opacity: 0; transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
+
+  @media (max-width: 1120px) {
+    .titlebar, .body { grid-template-columns: 208px minmax(0, 1fr) 280px; }
+    .doc { padding: 52px 34px 140px; }
+  }
+  @media (max-width: 900px) {
+    .titlebar, .body { grid-template-columns: minmax(0, 1fr) 260px; }
+    .sidebar { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition-duration: 1ms !important; }
+  }
+</style>
+</head>
+<body>
+<div class="frame">
+  <header class="titlebar">
+    <div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="crumbs"><b>写作</b><span>/</span><span>秋日笔记</span><span>/</span><span>把秋天写进句子</span></div>
+    <div class="title-actions">
+      <button class="ghost" id="themeBtn" aria-pressed="false" title="切换明暗">◐ 主题</button>
+      <button class="ghost" id="annotBtn" aria-pressed="false" title="显示布局标注">⌗ 标注</button>
+    </div>
+  </header>
+
+  <div class="body">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">Q</div>
+        <div>
+          <div class="brand-name">Qingmo</div>
+          <div class="brand-sub">local first</div>
+        </div>
+      </div>
+      <div class="side-head"><span>工作区</span><span>⌘K</span></div>
+      <nav class="tree" aria-label="工作区文件">
+        <div class="tree-row"><span class="ico">▾</span><span class="name">写作</span></div>
+        <div class="tree-row depth-1"><span class="ico">▸</span><span class="name">片段</span></div>
+        <div class="tree-row depth-2"><span class="ico">·</span><span class="name">雨声</span></div>
+        <div class="tree-row depth-2 active"><span class="ico">·</span><span class="name">把秋天写进句子</span><span class="dot"></span></div>
+        <div class="tree-row depth-2"><span class="ico">·</span><span class="name">晚归</span></div>
+        <div class="tree-row depth-1"><span class="ico">▸</span><span class="name">长文</span></div>
+        <div class="tree-row depth-1"><span class="ico">▸</span><span class="name">素材</span></div>
+      </nav>
+      <div class="side-foot">
+        <b>原型操作</b><br />
+        拖选文本浮出格式栏；右键正文开菜单。指针在选区内保留，选区外折叠。`⇧右键` 与代码块走原生菜单。
+      </div>
+    </aside>
+
+    <main class="stage" id="stage">
+      <article class="doc" id="doc" contenteditable="true" spellcheck="false" aria-label="文档正文">
+        <div class="doc-meta"><span class="pill">草稿</span><span>11 月 18 日</span><span>·</span><span>642 字</span></div>
+        <h1>把秋天写进句子</h1>
+        <div class="byline">林晚 · 写作练习</div>
+
+        <p class="lead">傍晚的风从河面折回来，带着潮湿的芦苇味。我坐在旧木桥上，把本子摊开，想让这个季节慢一点。</p>
+
+        <p>远处有人在收晾晒的床单，白布在光里鼓起来，又落下去。那一刻我想到，<mark>好句子应该像风</mark>，经过时留下形状，却不把东西带走。</p>
+
+        <h2>一、先看，再写</h2>
+
+        <p>写秋天最容易滑向形容词。金黄、萧瑟、辽阔，它们都对，也都太省事。先看具体的东西：<strong>石阶上的水痕</strong>、<em>便利店门口卷起的塑料帘</em>、母亲把柿子摆上窗台时手背的裂纹。</p>
+
+        <blockquote><p>具体不是细节的堆叠，而是让一个东西重新变得可以被看见。</p></blockquote>
+
+        <p>我把这几行划掉，又在旁边补了一句：<mark>风把芦苇压向同一边，像有人在替它们做决定。</mark> 这句也不够好，但比「秋意渐浓」更接近今天的河。</p>
+
+        <h2>二、给句子留呼吸</h2>
+
+        <ul>
+          <li class="task"><input type="checkbox" checked /> 每段只做一件事</li>
+          <li>少用「仿佛」「似乎」，直接写看到的</li>
+          <li>读出声，删掉换不过气的地方</li>
+        </ul>
+
+        <p>关于节奏，可以看 <a href="https://example.com/notes/rhythm" id="demoLink">这篇关于句子呼吸的笔记</a>。它提醒我：停顿不是空白，停顿是让前一句站稳。</p>
+
+        <pre><code><span class="file">snippet.md</span>风从河面折回来
+芦苇朝同一个方向伏下去
+我把本子合上，天还没有黑</code></pre>
+
+        <p>最后一段总是最难。不是因为没有话说，而是因为舍不得结束。可句子总得落地，像那只在栏杆上停了一会儿的麻雀，抖抖翅膀，还是飞走了。</p>
+      </article>
+    </main>
+
+    <aside class="inspector">
+      <div class="insp-title"><h2>原型控制台</h2><span class="pill" style="font-size:9px;padding:2px 7px;border:1px solid var(--line);border-radius:999px;color:var(--ink-faint)">v1.2</span></div>
+      <p class="insp-note">用于评审菜单结构、三态、只读与原生回退。真实实现见 <code>04 §5</code>，本页不接编辑器。</p>
+
+      <div class="group">
+        <h3>预览场景</h3>
+        <div class="btns">
+          <button class="btn active" data-scene="normal">正文 / 混合态</button>
+          <button class="btn" data-scene="toolbar">选中悬浮栏</button>
+          <button class="btn" data-scene="dropcap">超大字号</button>
+          <button class="btn" data-scene="link">链接上</button>
+          <button class="btn" data-scene="readonly">只读文档</button>
+          <button class="btn" data-scene="native">代码块 / 原生</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <h3>视图</h3>
+        <div class="switch-row"><span>暗色主题</span><button class="switch" id="darkSwitch" role="switch" aria-checked="false"></button></div>
+        <div class="switch-row"><span>布局标注</span><button class="switch" id="annotSwitch" role="switch" aria-checked="false"></button></div>
+        <div class="switch-row"><span>只读</span><button class="switch" id="readonlySwitch" role="switch" aria-checked="false"></button></div>
+      </div>
+
+      <div class="group">
+        <h3>当前状态投影</h3>
+        <div class="matrix">
+          <div class="matrix-row"><span>region</span><span class="state on" id="stRegion">prose</span></div>
+          <div class="matrix-row"><span>inline</span><span class="state" id="stInline">可包裹</span></div>
+          <div class="matrix-row"><span>加粗</span><span class="state mixed" id="stBold">mixed</span></div>
+          <div class="matrix-row"><span>标题</span><span class="state mixed" id="stHeading">mixed</span></div>
+          <div class="matrix-row"><span>列表</span><span class="state" id="stList">none</span></div>
+          <div class="matrix-row"><span>写命令</span><span class="state" id="stWrite">enabled</span></div>
+        </div>
+      </div>
+
+      <div class="group">
+        <h3>操作记录</h3>
+        <div class="log" id="log" aria-live="polite"></div>
+      </div>
+
+      <div class="group">
+        <h3>快捷键</h3>
+        <div class="matrix">
+          <div class="matrix-row"><span>打开菜单</span><span class="state">⇧F10 / 右键</span></div>
+          <div class="matrix-row"><span>移动</span><span class="state">↑ ↓ Home End</span></div>
+          <div class="matrix-row"><span>子菜单</span><span class="state">→ / ← / Esc</span></div>
+          <div class="matrix-row"><span>关闭</span><span class="state">Esc</span></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <footer class="statusbar">
+    <span>行 12，列 8</span>
+    <span><b>Markdown</b></span>
+    <span>Live Preview</span>
+    <div class="right"><span id="modeStatus">可编辑</span><span>642 字</span><span>UTF-8</span></div>
+  </footer>
+</div>
+
+<div class="selection-chip" id="selectionChip">选区内右键：保留</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const doc = document.getElementById("doc");
+  const stage = document.getElementById("stage");
+  const log = document.getElementById("log");
+  const chip = document.getElementById("selectionChip");
+  const toast = document.getElementById("toast");
+
+  const state = {
+    scene: "normal",
+    readonly: false,
+    dark: false,
+    annot: false,
+    open: false,
+    openedAt: 0,
+    submenu: null,
+    active: -1,
+    pointer: { x: 0, y: 0 },
+    typeahead: "",
+    typeaheadTimer: 0,
+    submenuTimer: 0,
+    subParent: null,
+    menu: null,
+    sub: null,
+    native: null,
+    tags: [],
+    annots: [],
+    toolbar: null,
+    toolbarOpen: false,
+    toolbarTimer: 0,
+    toolbarRect: null,
+    toolbarSelection: null,
+  };
+
+  const icons = {
+    cut: '<svg viewBox="0 0 16 16"><circle cx="4" cy="11.5" r="2"/><circle cx="12" cy="11.5" r="2"/><path d="M5.5 10 11 2M10.5 10 5 2"/></svg>',
+    copy: '<svg viewBox="0 0 16 16"><rect x="5" y="5" width="8" height="9" rx="1.5"/><path d="M3 10.5V3.5A1.5 1.5 0 0 1 4.5 2H10"/></svg>',
+    paste: '<svg viewBox="0 0 16 16"><path d="M5 3h6M6 2h4v2H6z"/><rect x="3.5" y="4" width="9" height="10" rx="1.5"/><path d="M6 8h4M6 11h4"/></svg>',
+    select: '<svg viewBox="0 0 16 16"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3"/></svg>',
+    bold: '<svg viewBox="0 0 16 16"><path d="M5 2.5h4a2.75 2.75 0 0 1 0 5.5H5zM5 8h4.5a2.75 2.75 0 0 1 0 5.5H5z"/></svg>',
+    italic: '<svg viewBox="0 0 16 16"><path d="M7 2.5h5M4 13.5h5M9.5 2.5l-3 11"/></svg>',
+    strike: '<svg viewBox="0 0 16 16"><path d="M4 5.5V4h8v1.5M4 10.5V12h8v-1.5M2.5 8h11"/></svg>',
+    code: '<svg viewBox="0 0 16 16"><path d="m5.5 4.5-3 3.5 3 3.5M10.5 4.5l3 3.5-3 3.5"/></svg>',
+    mark: '<svg viewBox="0 0 16 16"><path d="M3 12.5 5 6l5.5-2.5L13 9l-6 3.5z"/><path d="M5 6l8 3"/></svg>',
+    clear: '<svg viewBox="0 0 16 16"><path d="M3 5V3h10v2M8 3v10M5.5 13h5"/><path d="m11 11 2 2m0-2-2 2"/></svg>',
+    paragraph: '<svg viewBox="0 0 16 16"><path d="M3 4h10M3 8h7M3 12h9"/></svg>',
+    h1: '<svg viewBox="0 0 16 16"><path d="M3 3v10M10 3v10M3 8h7M12 6.5l1.5-1V13"/></svg>',
+    h2: '<svg viewBox="0 0 16 16"><path d="M3 3v10M9 3v10M3 8h6M11.5 7a1.5 1.5 0 0 1 3 0c0 2-3 2.5-3 6h3"/></svg>',
+    quote: '<svg viewBox="0 0 16 16"><path d="M5 4H2v5h3V7c0 2-1 3-2 4M13 4H10v5h3V7c0 2-1 3-2 4"/></svg>',
+    codeblock: '<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="m6 6-2 2 2 2M10 6l2 2-2 2"/></svg>',
+    ul: '<svg viewBox="0 0 16 16"><path d="M6 4h7M6 8h7M6 12h7"/><circle cx="3" cy="4" r=".8" fill="currentColor"/><circle cx="3" cy="8" r=".8" fill="currentColor"/><circle cx="3" cy="12" r=".8" fill="currentColor"/></svg>',
+    ol: '<svg viewBox="0 0 16 16"><path d="M6 4h7M6 8h7M6 12h7M2 3.5 3 3v3M2 9h2l-2 2h2"/></svg>',
+    task: '<svg viewBox="0 0 16 16"><rect x="2.5" y="3" width="5" height="5" rx="1"/><path d="m3.5 5.5 1 1 1.5-2M10 4h3.5M10 8h3.5M10 12h3.5"/></svg>',
+    nolist: '<svg viewBox="0 0 16 16"><path d="M6 4h7M6 8h7M6 12h7M2 4h2M2 8h2M2 12h2"/><path d="m2 2 2 2m0-2L2 4"/></svg>',
+    link: '<svg viewBox="0 0 16 16"><path d="M6.5 9.5 9.5 6.5M5 8l-1.5 1.5a2.1 2.1 0 0 0 3 3L8 11M8 5l1.5-1.5a2.1 2.1 0 0 1 3 3L11 8"/></svg>',
+    open: '<svg viewBox="0 0 16 16"><path d="M9 3h4v4M13 3 7.5 8.5"/><path d="M12 9v3.5A1.5 1.5 0 0 1 10.5 14h-7A1.5 1.5 0 0 1 2 12.5v-7A1.5 1.5 0 0 1 3.5 4H7"/></svg>',
+    linkcopy: '<svg viewBox="0 0 16 16"><path d="M6.5 9.5 9.5 6.5M5 8l-1.5 1.5a2.1 2.1 0 0 0 3 3L8 11M8 5l1.5-1.5a2.1 2.1 0 0 1 3 3L11 8"/><rect x="10" y="9" width="4" height="4" rx="1"/></svg>',
+  };
+
+  const SUBMENUS = {
+    paragraph: {
+      label: "段落",
+      items: [
+        { id: "paragraph", label: "正文", icon: icons.paragraph, shortcut: "⌘0", kind: "radio", group: "block", checked: "mixed", run: () => setBlock("p") },
+        { id: "h1", label: "标题 1", icon: icons.h1, shortcut: "⌘1", kind: "radio", group: "block", checked: false, run: () => setBlock("h1") },
+        { id: "h2", label: "标题 2", icon: icons.h2, shortcut: "⌘2", kind: "radio", group: "block", checked: true, run: () => setBlock("h2") },
+        { id: "h3", label: "标题 3", icon: icons.h2, shortcut: "⌘3", kind: "radio", group: "block", checked: false, run: () => setBlock("h3") },
+        { id: "h4", label: "标题 4", icon: icons.h2, shortcut: "⌘4", kind: "radio", group: "block", checked: false, run: () => setBlock("h4") },
+        { id: "h5", label: "标题 5", icon: icons.h2, shortcut: "⌘5", kind: "radio", group: "block", checked: false, run: () => setBlock("h5") },
+        { id: "h6", label: "标题 6", icon: icons.h2, shortcut: "⌘6", kind: "radio", group: "block", checked: false, run: () => setBlock("h6") },
+        { type: "separator" },
+        { id: "quote", label: "引用", icon: icons.quote, kind: "checkbox", checked: false, run: toggleQuote },
+        { id: "codeBlock", label: "代码块", icon: icons.codeblock, run: toggleCodeBlock },
+      ],
+    },
+    list: {
+      label: "列表",
+      items: [
+        { id: "bulletList", label: "无序列表", icon: icons.ul, kind: "radio", group: "list", checked: false, run: () => setList("ul") },
+        { id: "orderedList", label: "有序列表", icon: icons.ol, kind: "radio", group: "list", checked: false, run: () => setList("ol") },
+        { id: "taskList", label: "任务列表", icon: icons.task, kind: "radio", group: "list", checked: true, run: () => setList("task") },
+        { id: "noList", label: "取消列表", icon: icons.nolist, run: () => setList("none") },
+      ],
+    },
+  };
+
+  const SECTIONS = [
+    {
+      id: "clipboard",
+      label: "剪贴板",
+      items: [
+        { id: "cut", label: "剪切", icon: icons.cut, shortcut: "⌘X", run: cut },
+        { id: "copy", label: "复制", icon: icons.copy, shortcut: "⌘C", run: copy },
+        { id: "paste", label: "粘贴", icon: icons.paste, shortcut: "⌘V", run: paste },
+        { type: "separator" },
+        { id: "selectAll", label: "全选", icon: icons.select, shortcut: "⌘A", run: selectAll },
+      ],
+    },
+    {
+      id: "inline",
+      label: "行内",
+      items: [
+        { id: "bold", label: "加粗", icon: icons.bold, shortcut: "⌘B", kind: "checkbox", checked: "mixed", run: () => toggleInline("strong") },
+        { id: "italic", label: "斜体", icon: icons.italic, shortcut: "⌘⇧I", kind: "checkbox", checked: false, run: () => toggleInline("em") },
+        { id: "strike", label: "删除线", icon: icons.strike, shortcut: "⌘⇧X", kind: "checkbox", checked: false, run: () => toggleInline("s") },
+        { id: "inlineCode", label: "行内代码", icon: icons.code, shortcut: "⌘E", kind: "checkbox", checked: false, run: () => toggleInline("code") },
+        { id: "highlight", label: "高亮", icon: icons.mark, shortcut: "⌘⇧M", kind: "checkbox", checked: true, run: () => toggleInline("mark") },
+        { id: "clear", label: "清除格式", icon: icons.clear, run: clearFormat },
+      ],
+    },
+    {
+      id: "paragraphNav",
+      items: [
+        { id: "paragraph", label: "段落", icon: icons.paragraph, submenu: true },
+      ],
+    },
+    {
+      id: "listNav",
+      items: [
+        { id: "list", label: "列表", icon: icons.ul, submenu: true },
+      ],
+    },
+    {
+      id: "insert",
+      label: "链接",
+      items: [],
+    },
+  ];
+
+  function now() {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+
+  function writeLog(action, detail) {
+    const row = document.createElement("div");
+    row.className = "log-row";
+    row.innerHTML = `<span>${now()}</span><span><b>${action}</b>${detail ? " · " + detail : ""}</span>`;
+    log.prepend(row);
+    while (log.children.length > 14) log.lastElementChild.remove();
+  }
+
+  function showToast(text) {
+    toast.textContent = text;
+    toast.classList.add("show");
+    clearTimeout(showToast.t);
+    showToast.t = setTimeout(() => toast.classList.remove("show"), 1800);
+  }
+
+  function blockOf(node) {
+    let el = node.nodeType === 3 ? node.parentElement : node;
+    while (el && el !== doc && !/^(P|H1|H2|H3|H4|H5|H6|BLOCKQUOTE|LI|PRE|UL|OL)$/.test(el.tagName)) {
+      el = el.parentElement;
+    }
+    return el === doc ? null : el;
+  }
+
+  function currentRange() {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return null;
+    return sel.getRangeAt(0);
+  }
+
+  function isInsideLink() {
+    const r = currentRange();
+    if (!r) return null;
+    let el = r.startContainer.nodeType === 3 ? r.startContainer.parentElement : r.startContainer;
+    return el.closest("a");
+  }
+
+  function restoreRange(range) {
+    if (!range) return;
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
+  function wrapSelection(tag) {
+    const r = currentRange();
+    if (!r || r.collapsed) {
+      document.execCommand("insertHTML", false, `<${tag}>\u200b</${tag}>`);
+      return;
+    }
+    const el = document.createElement(tag);
+    if (tag === "code") el.className = "inline";
+    try {
+      el.appendChild(r.extractContents());
+      r.insertNode(el);
+      const nr = document.createRange();
+      nr.selectNodeContents(el);
+      restoreRange(nr);
+    } catch {
+      showToast("选区跨越了块边界");
+    }
+  }
+
+  function toggleInline(tag) {
+    const r = currentRange();
+    if (!r) return;
+    const host = (r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentElement : r.commonAncestorContainer);
+    const existing = host.closest(tag);
+    if (existing && existing !== doc) {
+      const parent = existing.parentNode;
+      const first = existing.firstChild;
+      const last = existing.lastChild;
+      while (existing.firstChild) parent.insertBefore(existing.firstChild, existing);
+      parent.removeChild(existing);
+      if (first && last) {
+        const nr = document.createRange();
+        nr.setStartBefore(first);
+        nr.setEndAfter(last);
+        restoreRange(nr);
+      }
+      writeLog("取消标记", tag);
+    } else {
+      wrapSelection(tag);
+      writeLog("应用标记", tag);
+    }
+    refreshState();
+    refreshToolbar();
+  }
+
+  function textOffset(root, node, offset) {
+    const r = document.createRange();
+    r.selectNodeContents(root);
+    r.setEnd(node, offset);
+    return r.toString().length;
+  }
+
+  function rangeFromOffsets(root, start, end) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const r = document.createRange();
+    let total = 0;
+    let n;
+    let started = false;
+    while ((n = walker.nextNode())) {
+      const len = n.textContent.length;
+      if (!started && total + len >= start) {
+        r.setStart(n, Math.max(0, start - total));
+        started = true;
+      }
+      if (started && total + len >= end) {
+        r.setEnd(n, Math.max(0, end - total));
+        break;
+      }
+      total += len;
+    }
+    if (!started) r.selectNodeContents(root);
+    return r;
+  }
+
+  function clearFormat() {
+    const r = currentRange();
+    if (!r) return;
+    const block = blockOf(r.startContainer);
+    if (!block) return;
+    const start = textOffset(block, r.startContainer, r.startOffset);
+    const end = textOffset(block, r.endContainer, r.endOffset);
+    const p = document.createElement("p");
+    p.className = block.className;
+    while (block.firstChild) p.appendChild(block.firstChild);
+    p.querySelectorAll("strong,em,s,mark,code").forEach((el) => {
+      const parent = el.parentNode;
+      while (el.firstChild) parent.insertBefore(el.firstChild, el);
+      parent.removeChild(el);
+    });
+    block.replaceWith(p);
+    restoreRange(rangeFromOffsets(p, start, end));
+    writeLog("清除格式", "行内 + 块前缀");
+    refreshState();
+    refreshToolbar();
+  }
+
+  function setBlock(tag) {
+    const r = currentRange();
+    if (!r) return;
+    const block = blockOf(r.startContainer);
+    if (!block) return;
+    const target = document.createElement(tag);
+    if (tag === "p") {
+      target.innerHTML = block.innerHTML;
+    } else {
+      target.innerHTML = block.textContent || "";
+    }
+    block.replaceWith(target);
+    placeCaret(target);
+    writeLog("块格式", tag.toUpperCase());
+    refreshState();
+  }
+
+  function placeCaret(el) {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    r.collapse(false);
+    restoreRange(r);
+  }
+
+  function toggleQuote() {
+    const r = currentRange();
+    if (!r) return;
+    const block = blockOf(r.startContainer);
+    if (!block) return;
+    if (block.tagName === "BLOCKQUOTE" || block.parentElement?.tagName === "BLOCKQUOTE") {
+      const quote = block.tagName === "BLOCKQUOTE" ? block : block.parentElement;
+      quote.replaceWith(...quote.children);
+      writeLog("取消引用");
+    } else {
+      const q = document.createElement("blockquote");
+      const p = document.createElement("p");
+      p.innerHTML = block.innerHTML;
+      q.appendChild(p);
+      block.replaceWith(q);
+      writeLog("应用引用");
+    }
+    refreshState();
+  }
+
+  function setList(kind) {
+    const r = currentRange();
+    if (!r) return;
+    const block = blockOf(r.startContainer);
+    if (!block) return;
+    const p = block.tagName === "LI" ? block : document.createElement("p");
+    if (block.tagName !== "LI") p.innerHTML = block.innerHTML;
+
+    if (kind === "none") {
+      const ul = block.closest("ul,ol");
+      if (ul) {
+        const frag = document.createDocumentFragment();
+        [...ul.children].forEach((li) => {
+          const np = document.createElement("p");
+          np.innerHTML = li.innerHTML.replace(/^<input[^>]*>\s*/, "");
+          frag.appendChild(np);
+        });
+        ul.replaceWith(frag);
+      }
+      writeLog("取消列表");
+      refreshState();
+      return;
+    }
+
+    const list = document.createElement(kind === "ol" ? "ol" : "ul");
+    const li = document.createElement("li");
+    if (kind === "task") {
+      li.className = "task";
+      li.innerHTML = `<input type="checkbox"> ${p.innerHTML}`;
+    } else {
+      li.innerHTML = p.innerHTML;
+    }
+    list.appendChild(li);
+    const old = block.closest("ul,ol");
+    (old || block).replaceWith(list);
+    writeLog("列表", kind);
+    refreshState();
+  }
+
+  function toggleCodeBlock() {
+    const r = currentRange();
+    if (!r) return;
+    const block = blockOf(r.startContainer);
+    if (!block) return;
+    if (block.tagName === "PRE" || block.closest("pre")) {
+      const pre = block.closest("pre");
+      const p = document.createElement("p");
+      p.textContent = pre.textContent.replace(/^snippet\.md\s*/, "");
+      pre.replaceWith(p);
+      writeLog("取消代码块");
+    } else {
+      const pre = document.createElement("pre");
+      const code = document.createElement("code");
+      code.textContent = block.textContent || "";
+      pre.appendChild(code);
+      block.replaceWith(pre);
+      writeLog("代码块");
+    }
+    refreshState();
+  }
+
+  async function copy() {
+    const r = currentRange();
+    const text = r && !r.collapsed ? r.toString() : "";
+    try { await navigator.clipboard.writeText(text); } catch {}
+    writeLog("复制", text ? `${text.length} 字符` : "当前行");
+    showToast("已复制");
+  }
+
+  async function cut() {
+    const r = currentRange();
+    if (!r || state.readonly) return;
+    await copy();
+    if (!r.collapsed) r.deleteContents();
+    writeLog("剪切");
+    refreshState();
+  }
+
+  async function paste() {
+    if (state.readonly) return;
+    let text = "";
+    try { text = await navigator.clipboard.readText(); } catch { text = "（剪贴板不可读）"; }
+    const r = currentRange();
+    if (!r) return;
+    r.deleteContents();
+    r.insertNode(document.createTextNode(text));
+    writeLog("粘贴", `${text.length} 字符`);
+    refreshState();
+  }
+
+  function selectAll() {
+    const r = document.createRange();
+    r.selectNodeContents(doc);
+    restoreRange(r);
+    writeLog("全选");
+  }
+
+  function linkItems(force = false) {
+    const link = force ? document.getElementById("demoLink") : isInsideLink();
+    if (link) {
+      return [
+        { id: "openLink", label: "打开链接", icon: icons.open, run: () => { writeLog("打开链接", link.href); showToast("交给系统浏览器打开"); } },
+        { id: "copyLink", label: "复制链接地址", icon: icons.linkcopy, run: async () => { try { await navigator.clipboard.writeText(link.href); } catch {} writeLog("复制链接"); showToast("链接地址已复制"); } },
+        { id: "editLink", label: "编辑链接", icon: icons.link, run: () => { writeLog("编辑链接", "选中 href 占位"); } },
+      ];
+    }
+    return [{ id: "insertLink", label: "插入链接", icon: icons.link, shortcut: "⌘⌥K", run: () => { writeLog("插入链接", "[]（url）"); showToast("已在光标处插入链接占位"); } }];
+  }
+
+  function sectionsFor(scene) {
+    const list = JSON.parse(JSON.stringify(SECTIONS));
+    const insert = list.find((s) => s.id === "insert");
+    insert.items = linkItems(scene === "link");
+    if (scene === "link") {
+      insert.label = "链接（已命中）";
+    }
+    return list;
+  }
+
+  function isDisabled(id) {
+    if (state.readonly) {
+      return !["copy", "selectAll", "openLink", "copyLink"].includes(id);
+    }
+    return false;
+  }
+
+  function itemHTML(item) {
+    if (item.type === "separator") return '<div class="menu-sep" role="separator"></div>';
+    const check = item.kind ? `<span class="check" aria-hidden="true"></span>` : '<span class="check" aria-hidden="true"></span>';
+    const arrow = item.submenu ? '<span class="arrow">›</span>' : "";
+    const kbd = item.shortcut ? `<kbd>${item.shortcut}</kbd>` : "";
+    const checked = item.checked === true ? "true" : item.checked === "mixed" ? "mixed" : "false";
+    const disabled = isDisabled(item.id) ? "true" : "false";
+    return `<div class="menu-item" role="${item.kind === "checkbox" ? "menuitemcheckbox" : item.kind === "radio" ? "menuitemradio" : "menuitem"}"
+      tabindex="-1" data-id="${item.id}" aria-checked="${item.kind ? checked : "false"}" aria-disabled="${disabled}"
+      ${item.submenu ? 'aria-haspopup="menu" aria-expanded="false"' : ""}>
+      ${check}<span class="icon">${item.icon || ""}</span><span class="text">${item.label}</span>${kbd}${arrow}
+    </div>`;
+  }
+
+  function closeMenu(reason = "outside") {
+    if (!state.open) return;
+    state.open = false;
+    state.active = -1;
+    clearTimeout(state.submenuTimer);
+    state.sub?.remove();
+    state.sub = null;
+    state.subParent = null;
+    state.menu?.classList.remove("show");
+    const menu = state.menu;
+    setTimeout(() => menu?.remove(), 120);
+    state.menu = null;
+    state.native?.remove();
+    state.native = null;
+    state.tags.forEach((t) => t.remove());
+    state.tags = [];
+    clearAnnots();
+    document.querySelectorAll(".menu-item.active").forEach((el) => el.classList.remove("active"));
+    if (reason !== "outside") doc.focus({ preventScroll: true });
+    if (reason === "escape") writeLog("关闭菜单", "escape");
+  }
+
+  function positionAt(el, x, y, submenu = false, forceBelow = false) {
+    const margin = 8;
+    const rect = el.getBoundingClientRect();
+    let left = submenu ? x + 4 : x;
+    let top = submenu ? y - 6 : y + 2;
+    if (left + rect.width > innerWidth - margin) {
+      left = submenu ? x - rect.width - 12 : x - rect.width;
+      el.dataset.align = "end";
+      if (submenu) el.classList.add("left");
+    }
+    if (!forceBelow && top + rect.height > innerHeight - margin) {
+      top = submenu ? innerHeight - rect.height - margin : y - rect.height - 2;
+      if (!submenu) el.classList.add("above");
+    }
+    el.style.left = `${Math.max(margin, Math.min(left, innerWidth - rect.width - margin))}px`;
+    el.style.top = `${Math.max(margin, Math.min(top, innerHeight - rect.height - margin))}px`;
+  }
+
+  function renderMenu(x, y, scene) {
+    hideToolbar("menu-open");
+    closeMenu("outside");
+    state.scene = scene;
+    state.pointer = { x, y };
+    const menu = document.createElement("div");
+    menu.className = "menu";
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", "格式与编辑");
+    menu.innerHTML = sectionsFor(scene).map((section) => `
+      ${section.label ? `<div class="menu-label">${section.label}</div>` : ""}
+      ${section.items.map(itemHTML).join("")}
+    `).join('<div class="menu-sep" role="separator"></div>');
+
+    document.body.appendChild(menu);
+    positionAt(menu, x, y, false, scene === "link");
+    menu.scrollTop = 0;
+    state.menu = menu;
+    state.open = true;
+    state.openedAt = performance.now();
+
+    menu.addEventListener("mousedown", (e) => e.preventDefault());
+    menu.addEventListener("contextmenu", (e) => e.preventDefault());
+    menu.addEventListener("pointermove", onPointerMove);
+    menu.addEventListener("click", onMenuClick);
+    menu.addEventListener("keydown", onMenuKey);
+    requestAnimationFrame(() => {
+      menu.classList.add("show");
+      const first = menu.querySelector('.menu-item:not([aria-disabled="true"])');
+      if (scene === "link") {
+        const last = [...menu.querySelectorAll('.menu-item:not([aria-disabled="true"])')].pop();
+        if (last) focusItem(last);
+        menu.scrollTop = menu.scrollHeight;
+      } else if (first) focusItem(first);
+    });
+
+    if (state.annot) drawAnnotations(menu, x, y);
+    writeLog("打开菜单", scene === "readonly" ? "只读" : scene === "link" ? "链接" : "正文");
+    refreshState();
+    document.addEventListener("pointerdown", onOutsidePointer, true);
+    window.addEventListener("keydown", onWindowKey, true);
+  }
+
+  function drawAnnotations(menu, x, y) {
+    const add = (text, left, top, width, height, tagLeft, tagTop) => {
+      const el = document.createElement("div");
+      el.className = "annot";
+      el.style.left = `${left}px`;
+      el.style.top = `${top}px`;
+      el.style.width = `${width}px`;
+      el.style.height = `${height}px`;
+      el.innerHTML = `<div class="ring" style="inset:0"></div><div class="tag" style="left:${tagLeft}px;top:${tagTop}px">${text}</div>`;
+      document.body.appendChild(el);
+      state.annots.push(el);
+    };
+    add("placeMenu: 翻转 / 夹取", menu.offsetLeft - 4, menu.offsetTop - 4, menu.offsetWidth + 8, menu.offsetHeight + 8, 0, -20);
+    add("指针锚点 +2px", x, y, 1, 1, 9, 7);
+  }
+
+  function clearAnnots() {
+    state.annots.forEach((el) => el.remove());
+    state.annots = [];
+  }
+
+  function focusItem(el) {
+    const root = state.sub?.contains(el) ? state.sub : state.menu;
+    if (!root) return;
+    root.querySelectorAll(".menu-item").forEach((i) => i.classList.remove("active"));
+    el.classList.add("active");
+    el.focus({ preventScroll: true });
+    el.scrollIntoView({ block: "nearest" });
+  }
+
+  function items() {
+    return [...((state.sub || state.menu)?.querySelectorAll(".menu-item") || [])];
+  }
+
+  function allItems() {
+    return [...SECTIONS, ...Object.values(SUBMENUS)].flatMap((section) => section.items);
+  }
+
+  function onPointerMove(e) {
+    const item = e.target.closest(".menu-item");
+    const inMenu = !!item && !!state.menu?.contains(item);
+    const inSub = !!item && !!state.sub?.contains(item);
+    if (!inMenu && !inSub) return;
+    focusItem(item);
+    if (item.getAttribute("aria-haspopup") === "menu") {
+      clearTimeout(state.submenuTimer);
+      if (state.subParent === item) return;
+      state.submenuTimer = setTimeout(() => openSubmenu(item), 120);
+    } else if (state.sub && inMenu) {
+      clearTimeout(state.submenuTimer);
+      state.submenuTimer = setTimeout(() => closeSubmenu(), 180);
+    } else {
+      // 指针已经进入子菜单：取消父项留下的关闭计时器
+      clearTimeout(state.submenuTimer);
+    }
+  }
+
+  function sectionForItem(item) {
+    const label = item.closest(".menu").querySelector(`.menu-label`);
+    let node = item.previousElementSibling;
+    while (node && !node.classList?.contains("menu-label")) node = node.previousElementSibling;
+    return node?.textContent || "";
+  }
+
+  function openSubmenu(item) {
+    closeSubmenu();
+    const target = SUBMENUS[item.dataset.id];
+    if (!target) return;
+    const rect = item.getBoundingClientRect();
+    const sub = document.createElement("div");
+    sub.className = "submenu";
+    sub.setAttribute("role", "menu");
+    sub.setAttribute("aria-label", target.label);
+    sub.innerHTML = `<div class="menu-label">${target.label}</div>` + target.items.map(itemHTML).join("");
+    document.body.appendChild(sub);
+    positionAt(sub, rect.right, rect.top, true);
+    item.setAttribute("aria-expanded", "true");
+    state.sub = sub;
+    state.subParent = item;
+    sub.addEventListener("mousedown", (e) => e.preventDefault());
+    sub.addEventListener("pointerenter", () => clearTimeout(state.submenuTimer));
+    sub.addEventListener("pointermove", onPointerMove);
+    sub.addEventListener("click", onMenuClick);
+    sub.addEventListener("keydown", onMenuKey);
+    requestAnimationFrame(() => {
+      sub.classList.add("show");
+      const first = sub.querySelector(".menu-item:not([aria-disabled='true'])");
+      if (first) focusItem(first);
+    });
+  }
+
+  function closeSubmenu() {
+    if (!state.sub) return;
+    const parent = state.menu?.querySelector('[aria-expanded="true"]');
+    parent?.setAttribute("aria-expanded", "false");
+    state.sub.remove();
+    state.sub = null;
+    state.subParent = null;
+  }
+
+  function onMenuClick(e) {
+    const item = e.target.closest(".menu-item");
+    if (!item) return;
+    if (item.getAttribute("aria-disabled") === "true") {
+      writeLog("禁用项", item.querySelector(".text")?.textContent || "");
+      return;
+    }
+    if (item.getAttribute("aria-haspopup") === "menu") {
+      openSubmenu(item);
+      return;
+    }
+    const def = allItems().find((i) => i.id === item.dataset.id);
+    if (state.scene === "link" && ["openLink", "copyLink", "editLink"].includes(item.dataset.id)) {
+      linkItems(true).find((i) => i.id === item.dataset.id)?.run();
+    } else {
+      def?.run?.();
+    }
+    closeMenu("select");
+  }
+
+  function onMenuKey(e) {
+    const list = items().filter((i) => i.offsetParent !== null);
+    const index = list.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault(); focusItem(list[(index + 1) % list.length]);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault(); focusItem(list[(index - 1 + list.length) % list.length]);
+    } else if (e.key === "Home") {
+      e.preventDefault(); focusItem(list[0]);
+    } else if (e.key === "End") {
+      e.preventDefault(); focusItem(list[list.length - 1]);
+    } else if (e.key === "ArrowRight") {
+      const item = document.activeElement;
+      if (item?.getAttribute("aria-haspopup") === "menu") { e.preventDefault(); openSubmenu(item); }
+    } else if (e.key === "ArrowLeft") {
+      if (state.sub) {
+        e.preventDefault();
+        const parent = state.subParent;
+        closeSubmenu();
+        if (parent) focusItem(parent);
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      if (state.sub) {
+        const parent = state.subParent;
+        closeSubmenu();
+        if (parent) focusItem(parent);
+      } else closeMenu("escape");
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault(); document.activeElement?.click();
+    } else if (e.key === "Tab") {
+      e.preventDefault(); closeMenu("tab");
+    } else if (e.key.length === 1) {
+      state.typeahead += e.key.toLowerCase();
+      clearTimeout(state.typeaheadTimer);
+      state.typeaheadTimer = setTimeout(() => (state.typeahead = ""), 500);
+      const hit = list.find((i) => i.querySelector(".text")?.textContent.toLowerCase().startsWith(state.typeahead));
+      if (hit) focusItem(hit);
+    }
+  }
+
+  function onWindowKey(e) {
+    if (!state.open) return;
+    if (e.key === "Escape" && !state.sub) closeMenu("escape");
+  }
+
+  function onOutsidePointer(e) {
+    if (!state.open) return;
+    if (state.menu?.contains(e.target) || state.sub?.contains(e.target) || state.native?.contains(e.target)) return;
+    closeMenu("outside");
+  }
+
+  function nativeMenu(x, y, label) {
+    hideToolbar("native");
+    closeMenu("outside");
+    const el = document.createElement("div");
+    el.className = "native-menu";
+    el.innerHTML = `
+      <div class="hint">WebKit 原生 · ${label}</div>
+      <div>Look Up</div><div>Translate</div>
+      <div class="sep"></div><div>剪切</div><div>复制</div><div>粘贴</div>
+      <div class="sep"></div><div>服务</div>`;
+    document.body.appendChild(el);
+    positionAt(el, x, y);
+    el.style.pointerEvents = "auto";
+    state.native = el;
+    state.open = true;
+    state.openedAt = performance.now();
+    const tag = document.createElement("div");
+    tag.className = "native-tag";
+    tag.textContent = "自定义菜单不接管";
+    tag.style.left = `${Math.min(innerWidth - 150, x + 232)}px`;
+    tag.style.top = `${y + 2}px`;
+    document.body.appendChild(tag);
+    state.tags.push(tag);
+    writeLog("原生菜单", label);
+    const cleanup = () => {
+      el.remove();
+      tag.remove();
+      state.native = null;
+      state.open = false;
+      document.removeEventListener("pointerdown", off, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+    const off = (ev) => {
+      if (el.contains(ev.target)) return;
+      cleanup();
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") cleanup();
+    };
+    setTimeout(() => {
+      document.addEventListener("pointerdown", off, true);
+      window.addEventListener("keydown", onKey, true);
+    }, 0);
+  }
+
+  function caretFromPoint(x, y) {
+    if (document.caretRangeFromPoint) return document.caretRangeFromPoint(x, y);
+    return null;
+  }
+
+  function refreshState() {
+    const link = isInsideLink();
+    const readonly = state.readonly;
+    const region = state.scene === "native" ? "codeBlock" : state.scene === "link" ? "link" : state.scene === "readonly" ? "prose" : link ? "link" : "prose";
+    document.getElementById("stRegion").textContent = region;
+    document.getElementById("stRegion").className = "state " + (region === "prose" ? "on" : "mixed");
+    document.getElementById("stWrite").textContent = readonly ? "disabled" : "enabled";
+    document.getElementById("stWrite").className = "state " + (readonly ? "disabled" : "on");
+    document.getElementById("stInline").textContent = readonly ? "disabled" : "可包裹";
+    document.getElementById("modeStatus").textContent = readonly ? "只读" : "可编辑";
+    doc.contentEditable = readonly ? "false" : "true";
+    document.getElementById("readonlySwitch").setAttribute("aria-checked", String(readonly));
+  }
+
+  function openAtPointer(e, scene = state.scene) {
+    const x = e.clientX || 0;
+    const y = e.clientY || 0;
+    if (!x && !y) {
+      const r = currentRange();
+      if (r) {
+        const rect = r.getBoundingClientRect();
+        renderMenu(rect.left, rect.bottom + 6, scene);
+      }
+      return;
+    }
+    if (scene === "native") nativeMenu(x, y, "代码块");
+    else renderMenu(x, y, scene);
+  }
+
+  function onContextMenu(e) {
+    e.preventDefault();
+    if (state.open) { closeMenu("outside"); return; }
+    if (state.scene === "native" || e.shiftKey) {
+      nativeMenu(e.clientX, e.clientY, e.shiftKey ? "⇧右键" : "代码块");
+      return;
+    }
+    const r = currentRange();
+    let keep = false;
+    if (r && !r.collapsed) {
+      keep = [...r.getClientRects()].some((rect) =>
+        e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom
+      );
+      if (!keep) r.collapse(false);
+    }
+    if (!keep) {
+      const caret = caretFromPoint(e.clientX, e.clientY);
+      if (caret) { caret.collapse(true); restoreRange(caret); }
+    }
+    renderMenu(e.clientX, e.clientY, state.scene);
+  }
+
+  function maybeChip(e) {
+    const r = currentRange();
+    if (!r || r.collapsed || state.open || state.toolbarOpen) { chip.classList.remove("show"); return; }
+    const rect = r.getBoundingClientRect();
+    chip.style.left = `${rect.left + rect.width / 2}px`;
+    chip.style.top = `${rect.top}px`;
+    chip.classList.add("show");
+  }
+
+  function unionRect(range) {
+    const rects = [...range.getClientRects()].filter((r) => r.width || r.height);
+    if (!rects.length) return null;
+    return rects.reduce((acc, r) => ({
+      left: Math.min(acc.left, r.left),
+      top: Math.min(acc.top, r.top),
+      right: Math.max(acc.right, r.right),
+      bottom: Math.max(acc.bottom, r.bottom),
+    }), { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity });
+  }
+
+  function ensureToolbar() {
+    if (state.toolbar) return state.toolbar;
+    const el = document.createElement("div");
+    el.className = "toolbar";
+    el.setAttribute("role", "toolbar");
+    el.setAttribute("aria-label", "行内格式");
+    el.innerHTML = `
+      <button data-cmd="link" title="链接（⌘⌥K）">${icons.link}</button>
+      <span class="tsep"></span>
+      <button data-cmd="bold" title="加粗（⌘B）" aria-pressed="false">${icons.bold}</button>
+      <button data-cmd="italic" title="斜体（⌘⇧I）" aria-pressed="false">${icons.italic}</button>
+      <button data-cmd="strike" title="删除线（⌘⇧X）" aria-pressed="false">${icons.strike}</button>
+      <button data-cmd="inlineCode" title="行内代码（⌘E）" aria-pressed="false">${icons.code}</button>
+      <button data-cmd="highlight" title="高亮（⌘⇧M）" aria-pressed="false">${icons.mark}</button>
+      <span class="tsep"></span>
+      <button data-cmd="clear" title="清除格式">${icons.clear}</button>
+      <span class="tsep"></span>
+      <button data-cmd="more" title="更多格式" aria-haspopup="menu" aria-expanded="false">⋯</button>
+      <span class="tail" aria-hidden="true"></span>`;
+    el.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      const r = currentRange();
+      state.toolbarSelection = r && !r.collapsed ? r.cloneRange() : null;
+    });
+    el.addEventListener("click", onToolbarClick);
+    el.addEventListener("keydown", onToolbarKey);
+    el.querySelectorAll("button").forEach((b, i) => { b.tabIndex = i === 0 ? 0 : -1; });
+    document.body.appendChild(el);
+    state.toolbar = el;
+    return el;
+  }
+
+  function positionToolbar(el, rect) {
+    el.classList.remove("below");
+    el.style.visibility = "hidden";
+    el.classList.add("show");
+    const box = el.getBoundingClientRect();
+    const margin = 8;
+    const center = Math.max(rect.left, Math.min(rect.right, (rect.left + rect.right) / 2));
+    let left = center - box.width / 2;
+    left = Math.max(margin, Math.min(left, innerWidth - box.width - margin));
+    let top = rect.top - box.height - 8;
+    const below = top < margin;
+    if (below) top = rect.bottom + 8;
+    top = Math.max(margin, Math.min(top, innerHeight - box.height - margin));
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+    el.style.setProperty("--tail", `${Math.max(14, Math.min(box.width - 14, center - left))}px`);
+    el.classList.toggle("below", below);
+    el.style.visibility = "";
+  }
+
+  function showToolbar(rect) {
+    if (!rect) return;
+    if (state.open) closeMenu("outside");
+    hideChip();
+    const el = ensureToolbar();
+    state.toolbarOpen = true;
+    state.toolbarRect = rect;
+    positionToolbar(el, rect);
+    refreshToolbar();
+    writeLog("显示悬浮栏", state.readonly ? "只读" : "行内");
+  }
+
+  function hideToolbar(reason = "outside") {
+    clearTimeout(state.toolbarTimer);
+    if (!state.toolbar || !state.toolbarOpen) return;
+    state.toolbarOpen = false;
+    state.toolbarRect = null;
+    state.toolbarSelection = null;
+    const el = state.toolbar;
+    el.classList.remove("show");
+    el.querySelector('[data-cmd="more"]')?.setAttribute("aria-expanded", "false");
+    if (!["outside", "pointer", "reschedule"].includes(reason)) writeLog("隐藏悬浮栏", reason);
+  }
+
+  function hideChip() {
+    chip.classList.remove("show");
+  }
+
+  function refreshToolbar() {
+    const el = state.toolbar;
+    if (!el) return;
+    const r = currentRange();
+    const host = r ? (r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentElement : r.commonAncestorContainer) : null;
+    const tags = { bold: "strong", italic: "em", strike: "s", inlineCode: "code", highlight: "mark" };
+    el.querySelectorAll("button").forEach((btn) => {
+      const cmd = btn.dataset.cmd;
+      if (tags[cmd]) btn.setAttribute("aria-pressed", String(!!host?.closest(tags[cmd])));
+      btn.setAttribute("aria-disabled", String(state.readonly));
+    });
+  }
+
+  function scheduleToolbar() {
+    clearTimeout(state.toolbarTimer);
+    hideToolbar("reschedule");
+    state.toolbarTimer = setTimeout(() => {
+      if (state.open) return;
+      const r = currentRange();
+      if (!r || r.collapsed) { hideToolbar("empty-selection"); return; }
+      const host = r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentElement : r.commonAncestorContainer;
+      if (!doc.contains(r.commonAncestorContainer) || host?.closest("pre")) return;
+      showToolbar(unionRect(r));
+    }, 140);
+  }
+
+  function onToolbarClick(e) {
+    const btn = e.target.closest("button[data-cmd]");
+    if (!btn) return;
+    const live = currentRange();
+    if ((!live || live.collapsed) && state.toolbarSelection?.startContainer.isConnected) {
+      restoreRange(state.toolbarSelection);
+    }
+    const cmd = btn.dataset.cmd;
+    if (state.readonly) {
+      writeLog("禁用项", btn.title || cmd);
+      return;
+    }
+    if (cmd === "more") {
+      const rect = btn.getBoundingClientRect();
+      hideToolbar("menu-open");
+      renderMenu(rect.left, rect.bottom + 6, state.scene);
+      requestAnimationFrame(() => state.menu?.querySelector('[data-id="bold"]')?.focus());
+      return;
+    }
+    if (cmd === "link") {
+      insertLinkPlaceholder();
+    } else if (cmd === "clear") {
+      clearFormat();
+    } else {
+      toggleInline({ bold: "strong", italic: "em", strike: "s", inlineCode: "code", highlight: "mark" }[cmd]);
+    }
+    state.toolbarSelection = currentRange()?.cloneRange() ?? null;
+    refreshToolbar();
+  }
+
+  function onToolbarKey(e) {
+    const btns = [...state.toolbar.querySelectorAll("button")];
+    const index = btns.indexOf(document.activeElement);
+    if (e.key === "Escape") {
+      e.preventDefault();
+      hideToolbar("escape");
+      doc.focus({ preventScroll: true });
+    } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      const next = (index + (e.key === "ArrowRight" ? 1 : -1) + btns.length) % btns.length;
+      btns.forEach((b) => (b.tabIndex = -1));
+      btns[next].tabIndex = 0;
+      btns[next].focus();
+    } else if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      btns.forEach((b) => (b.tabIndex = -1));
+      const target = btns[e.key === "Home" ? 0 : btns.length - 1];
+      target.tabIndex = 0;
+      target.focus();
+    } else if (e.key === "Tab") {
+      setTimeout(() => hideToolbar("tab"), 0);
+    }
+  }
+
+  function insertLinkPlaceholder() {
+    const r = currentRange();
+    if (!r) return;
+    const text = r.collapsed ? "" : r.toString();
+    r.deleteContents();
+    const node = document.createTextNode(text ? `[${text}](url)` : "[](url)");
+    r.insertNode(node);
+    const nr = document.createRange();
+    nr.selectNodeContents(node);
+    restoreRange(nr);
+    writeLog("插入链接", "[]（url）");
+    showToast("已插入链接占位");
+  }
+
+  doc.addEventListener("contextmenu", onContextMenu);
+  doc.addEventListener("pointerdown", () => {
+    clearTimeout(state.toolbarTimer);
+    hideToolbar("pointer");
+    hideChip();
+  });
+  doc.addEventListener("pointerup", (e) => {
+    if (e.button !== 0) return;
+    setTimeout(() => maybeChip(e), 10);
+    if (state.scene === "native") return;
+    scheduleToolbar();
+  });
+  doc.addEventListener("keyup", (e) => {
+    if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) scheduleToolbar();
+  });
+  doc.addEventListener("keydown", (e) => {
+    if (e.key === "F10" && e.shiftKey) {
+      e.preventDefault();
+      openAtPointer({ clientX: 0, clientY: 0 });
+    }
+  });
+  document.addEventListener("selectionchange", () => {
+    if (!state.toolbarOpen) return;
+    const r = currentRange();
+    if (!r || r.collapsed) hideToolbar("empty-selection");
+  }, true);
+  document.addEventListener("pointerdown", (e) => {
+    if (!state.toolbarOpen) return;
+    if (state.toolbar?.contains(e.target)) return;
+    hideToolbar("outside");
+  }, true);
+  document.addEventListener("scroll", () => { if (state.toolbarOpen) hideToolbar("scroll"); }, true);
+
+  document.getElementById("themeBtn").addEventListener("click", toggleTheme);
+  document.getElementById("darkSwitch").addEventListener("click", toggleTheme);
+  function toggleTheme() {
+    state.dark = !state.dark;
+    document.documentElement.dataset.theme = state.dark ? "dark" : "light";
+    document.getElementById("themeBtn").setAttribute("aria-pressed", String(state.dark));
+    document.getElementById("darkSwitch").setAttribute("aria-checked", String(state.dark));
+  }
+
+  document.getElementById("annotBtn").addEventListener("click", toggleAnnot);
+  document.getElementById("annotSwitch").addEventListener("click", toggleAnnot);
+  function toggleAnnot() {
+    state.annot = !state.annot;
+    document.getElementById("annotBtn").setAttribute("aria-pressed", String(state.annot));
+    document.getElementById("annotSwitch").setAttribute("aria-checked", String(state.annot));
+    if (!state.annot) clearAnnots();
+    else if (state.menu) drawAnnotations(state.menu, state.pointer.x, state.pointer.y);
+  }
+
+  document.getElementById("readonlySwitch").addEventListener("click", () => {
+    state.readonly = !state.readonly;
+    refreshState();
+    if (state.open) renderMenu(state.pointer.x, state.pointer.y, state.readonly ? "readonly" : "normal");
+    const r = currentRange();
+    if (r && !r.collapsed) requestAnimationFrame(() => showToolbar(unionRect(r)));
+    else refreshToolbar();
+  });
+
+  document.querySelectorAll("[data-scene]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-scene]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.scene = btn.dataset.scene;
+      state.readonly = state.scene === "readonly";
+      refreshState();
+      hideToolbar("scene");
+      if (state.scene === "toolbar" || state.scene === "dropcap") {
+        const target = state.scene === "dropcap"
+          ? document.querySelector("#doc p.lead")
+          : document.querySelectorAll("#doc p")[2];
+        target.scrollIntoView({ block: "center" });
+        const text = [...target.childNodes].find((n) => n.nodeType === 3 && n.textContent.length > 14);
+        const range = document.createRange();
+        if (state.scene === "dropcap") {
+          stage.scrollTop = 0;
+          range.setStart(text, 0);
+          range.setEnd(text, 1);
+        } else {
+          range.setStart(text, 4);
+          range.setEnd(text, 13);
+        }
+        doc.focus({ preventScroll: true });
+        restoreRange(range);
+        requestAnimationFrame(() => showToolbar(unionRect(range)));
+        return;
+      }
+      let x, y;
+      if (state.scene === "link") {
+        const link = document.getElementById("demoLink");
+        link.scrollIntoView({ block: "center" });
+        stage.scrollBy({ top: 170 });
+        const range = document.createRange();
+        range.selectNodeContents(link);
+        restoreRange(range);
+        const rect = link.getBoundingClientRect();
+        x = rect.left + 20; y = rect.bottom + 4;
+      } else if (state.scene === "native") {
+        const pre = document.querySelector("#doc pre");
+        stage.scrollTop = Math.max(0, pre.offsetTop - 240);
+        getSelection().removeAllRanges();
+        const rect = pre.getBoundingClientRect();
+        x = rect.left + 56; y = rect.top + 44;
+      } else {
+        const target = state.scene === "readonly"
+          ? document.querySelectorAll("#doc p")[2]
+          : document.querySelectorAll("#doc p")[2];
+        const range = document.createRange();
+        range.selectNodeContents(target);
+        restoreRange(range);
+        const rect = stage.getBoundingClientRect();
+        x = Math.min(rect.left + rect.width * 0.56, innerWidth - 320);
+        y = Math.min(rect.top + 170, innerHeight - 380);
+      }
+      if (state.scene === "native") nativeMenu(x, y, "代码块");
+      else renderMenu(x, y, state.scene);
+    });
+  });
+
+  window.addEventListener("resize", () => {
+    if (state.open) closeMenu("resize");
+    if (state.toolbarOpen) hideToolbar("resize");
+  });
+  document.addEventListener("scroll", () => { if (state.open && performance.now() - (state.openedAt || 0) > 250) closeMenu("scroll"); }, true);
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && state.toolbarOpen) hideToolbar("escape");
+    if (e.key === "Escape" && !state.open) chip.classList.remove("show");
+  });
+
+  refreshState();
+  writeLog("原型就绪", "右键正文开始");
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,386 @@
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
+import type { EditorState } from "@codemirror/state";
+import type { SyntaxNode } from "@lezer/common";
+
+import { commentBlockPreview } from "../live-preview/comment-blocks";
+import { codeBlockPreview } from "../live-preview/code-blocks";
+import { detailsBlockPreview } from "../live-preview/details";
+import { frontMatterPreview, readFrontMatter } from "../live-preview/frontmatter";
+import { mathBlockPreview } from "../live-preview/math-blocks";
+import { mediaBlockPreview } from "../live-preview/media-blocks";
+import { mermaidBlockPreview } from "../live-preview/mermaid-blocks";
+import { tableBlockPreview } from "../live-preview/table-blocks";
+import { tocPreview } from "../live-preview/toc";
+
+import { detectSetext, parseLinePrefix, type ParsedLinePrefix } from "./prefix";
+
+export type FormatRegion =
+  | "prose"
+  | "link"
+  | "inlineCode"
+  | "inlineMath"
+  | "codeBlock"
+  | "table"
+  | "frontmatter"
+  | "html"
+  | "mathBlock"
+  | "mermaid"
+  | "widget";
+
+export interface FormatLink {
+  href: string;
+  from: number;
+  to: number;
+  textFrom: number;
+  textTo: number;
+  hrefFrom: number;
+  hrefTo: number;
+}
+
+export interface FormatContext {
+  region: FormatRegion;
+  pos: number;
+  link: FormatLink | null;
+}
+
+export type InlineFormat = "bold" | "italic" | "strike" | "highlight" | "inlineCode";
+
+export const INLINE_NODE_NAMES: Readonly<Record<InlineFormat, string>> = {
+  bold: "StrongEmphasis",
+  italic: "Emphasis",
+  strike: "Strikethrough",
+  highlight: "Highlight",
+  inlineCode: "InlineCode",
+};
+
+export interface FormatState {
+  inlineAvailable: boolean;
+  inline: Record<InlineFormat, "on" | "off" | "mixed">;
+  heading: 0 | 1 | 2 | 3 | 4 | 5 | 6 | "mixed";
+  list: "none" | "ul" | "ol" | "task" | "mixed";
+  quote: boolean | "mixed";
+  inCodeBlock: boolean;
+  link: FormatLink | null;
+}
+
+interface Range {
+  from: number;
+  to: number;
+}
+
+function intersects(ranges: readonly Range[], from: number, to: number): boolean {
+  return ranges.some((range) => range.from <= to && range.to >= from);
+}
+
+function decodeDestination(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^<|>$/g, "")
+    .replace(/\\([!-/:-@[-`{-~])/g, "$1")
+    .replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) =>
+      entity === "&amp;"
+        ? "&"
+        : entity === "&lt;"
+          ? "<"
+          : entity === "&gt;"
+            ? ">"
+            : entity === "&quot;"
+              ? '"'
+              : "'",
+    );
+}
+
+function linkAt(state: EditorState, node: SyntaxNode): FormatLink | null {
+  const { doc } = state;
+  const marks: { from: number; to: number; text: string }[] = [];
+  let url: { from: number; to: number } | null = null;
+  for (let child: SyntaxNode | null = node.firstChild; child; child = child.nextSibling) {
+    if (child.name === "LinkMark") {
+      const text = doc.sliceString(child.from, child.to);
+      if (text === "[" || text === "]") marks.push({ from: child.from, to: child.to, text });
+    } else if (child.name === "URL") {
+      url = { from: child.from, to: child.to };
+    }
+  }
+  const opening = marks.find((mark) => mark.text === "[");
+  const closing = marks.find((mark) => mark.text === "]");
+  if (!opening || !closing) return null;
+
+  let hrefFrom = opening.to;
+  let hrefTo = closing.from;
+  if (url) {
+    hrefFrom = url.from;
+    hrefTo = url.to;
+    if (doc.sliceString(hrefFrom, hrefFrom + 1) === "<") hrefFrom += 1;
+    if (hrefTo > hrefFrom && doc.sliceString(hrefTo - 1, hrefTo) === ">") hrefTo -= 1;
+  }
+  return {
+    href: url ? decodeDestination(doc.sliceString(hrefFrom, hrefTo)) : "",
+    from: node.from,
+    to: node.to,
+    textFrom: opening.to,
+    textTo: closing.from,
+    hrefFrom,
+    hrefTo,
+  };
+}
+
+/** Marks lines that sit inside a backtick or tilde fence, including fences. */
+function fencedLines(state: EditorState, until: number): boolean[] {
+  const flags = new Array<boolean>(state.doc.lines + 1).fill(false);
+  let fence: "`" | "~" | null = null;
+  let length = 0;
+  for (let number = 1; number <= state.doc.lines && number <= until; number += 1) {
+    const text = state.doc.line(number).text;
+    const match = /^[ \t]*(`{3,}|~{3,})/.exec(text);
+    if (fence === null) {
+      if (match) {
+        const marker = match[1] ?? "";
+        fence = marker.charAt(0) as "`" | "~";
+        length = marker.length;
+        flags[number] = true;
+      }
+      continue;
+    }
+    flags[number] = true;
+    if (match) {
+      const marker = match[1] ?? "";
+      if (marker.charAt(0) === fence && marker.length >= length) {
+        fence = null;
+        length = 0;
+      }
+    }
+  }
+  return flags;
+}
+
+/** Finds a `$$` fence pair around the line, skipping fenced code lines. */
+function insideMathFence(state: EditorState, pos: number): boolean {
+  const { doc } = state;
+  const line = doc.lineAt(pos);
+  if (line.text.trim() === "$$") return true;
+  const limit = 200;
+  const fences = fencedLines(state, line.number + limit);
+  const isDelimiter = (number: number): boolean =>
+    !fences[number] && doc.line(number).text.trim() === "$$";
+
+  let opening = -1;
+  for (let number = line.number - 1; number >= 1 && number >= line.number - limit; number -= 1) {
+    if (isDelimiter(number)) {
+      opening = number;
+      break;
+    }
+  }
+  if (opening < 0) return false;
+  for (
+    let number = line.number + 1;
+    number <= doc.lines && number <= line.number + limit;
+    number += 1
+  ) {
+    if (isDelimiter(number)) return true;
+  }
+  return false;
+}
+
+function blocked(field: { blocked?: readonly Range[] } | null | undefined): readonly Range[] {
+  return field?.blocked ?? [];
+}
+
+function widgetRanges(
+  field: { ranges: readonly Range[]; blocked: readonly Range[] } | null | undefined,
+): readonly Range[] {
+  return field ? [...field.blocked, ...field.ranges] : [];
+}
+
+/**
+ * Read-only region detection used before opening the format menu. Block-level
+ * sources of truth run first so a link inside a table still counts as a table.
+ */
+export function detectFormatContext(
+  state: EditorState,
+  pos: number,
+  assoc: -1 | 1 = -1,
+): FormatContext {
+  const clamped = Math.max(0, Math.min(pos, state.doc.length));
+  const line = state.doc.lineAt(clamped);
+  const lineFrom = line.from;
+  const lineTo = line.to;
+
+  if (intersects(state.field(codeBlockPreview, false)?.ranges ?? [], lineFrom, lineTo)) {
+    return { region: "codeBlock", pos: clamped, link: null };
+  }
+
+  const table = state.field(tableBlockPreview, false);
+  if (table) {
+    const previous = line.number > 1 ? state.doc.line(line.number - 1) : line;
+    const next = line.number < state.doc.lines ? state.doc.line(line.number + 1) : line;
+    if (
+      intersects(table.ranges, lineFrom, lineTo) ||
+      intersects(table.ranges, previous.from, previous.to) ||
+      intersects(table.ranges, next.from, next.to)
+    ) {
+      return { region: "table", pos: clamped, link: null };
+    }
+  }
+
+  const frontMatter = readFrontMatter(state.doc);
+  if (frontMatter && clamped >= frontMatter.from && clamped <= frontMatter.to) {
+    return { region: "frontmatter", pos: clamped, link: null };
+  }
+
+  for (const ranges of [
+    widgetRanges(state.field(mermaidBlockPreview, false)),
+    widgetRanges(state.field(tocPreview, false)),
+    widgetRanges(state.field(detailsBlockPreview, false)),
+    widgetRanges(state.field(mediaBlockPreview, false)),
+    widgetRanges(state.field(commentBlockPreview, false)),
+  ]) {
+    if (intersects(ranges, lineFrom, lineTo)) {
+      return { region: "widget", pos: clamped, link: null };
+    }
+  }
+  if (intersects(blocked(state.field(frontMatterPreview, false)), lineFrom, lineTo)) {
+    return { region: "frontmatter", pos: clamped, link: null };
+  }
+  if (intersects(widgetRanges(state.field(mathBlockPreview, false)), lineFrom, lineTo)) {
+    return { region: "mathBlock", pos: clamped, link: null };
+  }
+  if (insideMathFence(state, clamped)) {
+    return { region: "mathBlock", pos: clamped, link: null };
+  }
+
+  ensureSyntaxTree(state, clamped, 50);
+  const tree = syntaxTree(state);
+  let link: FormatLink | null = null;
+  for (let node: SyntaxNode | null = tree.resolveInner(clamped, assoc); node; node = node.parent) {
+    switch (node.name) {
+      case "FencedCode":
+      case "CodeBlock":
+        return { region: "codeBlock", pos: clamped, link: null };
+      case "HTMLBlock":
+        return { region: "html", pos: clamped, link: null };
+      case "Table":
+      case "TableHeader":
+      case "TableRow":
+      case "TableCell":
+        return { region: "table", pos: clamped, link: null };
+      case "InlineCode":
+        return { region: "inlineCode", pos: clamped, link: null };
+      case "InlineMath":
+        return { region: "inlineMath", pos: clamped, link: null };
+      case "Link":
+        link ??= linkAt(state, node);
+        break;
+      default:
+        break;
+    }
+  }
+  if (link) return { region: "link", pos: clamped, link };
+  return { region: "prose", pos: clamped, link: null };
+}
+
+const INLINE_NAMES: ReadonlyMap<string, InlineFormat> = new Map(
+  Object.entries(INLINE_NODE_NAMES).map(([format, name]) => [name, format as InlineFormat]),
+);
+
+function inlineMarksAt(state: EditorState, pos: number): Set<InlineFormat> {
+  ensureSyntaxTree(state, pos, 50);
+  const found = new Set<InlineFormat>();
+  for (
+    let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1);
+    node;
+    node = node.parent
+  ) {
+    const format = INLINE_NAMES.get(node.name);
+    if (format) found.add(format);
+  }
+  return found;
+}
+
+function mergeValue<T>(values: readonly T[], fallback: T): T | "mixed" {
+  if (values.length === 0) return fallback;
+  const first = values[0] as T;
+  return values.every((value) => value === first) ? first : "mixed";
+}
+
+function lineNumbers(state: EditorState, from: number, to: number): number[] {
+  const first = state.doc.lineAt(from).number;
+  const last = state.doc.lineAt(to).number;
+  const numbers: number[] = [];
+  for (let number = first; number <= last; number += 1) numbers.push(number);
+  return numbers;
+}
+
+function prefixFor(state: EditorState, number: number): { prefix: ParsedLinePrefix; text: string } {
+  const line = state.doc.line(number);
+  const prefix = parseLinePrefix(line.text);
+  return { prefix, text: line.text.slice(prefix.end) };
+}
+
+/**
+ * Snapshot of the formatting state for the current selection. Values merge to
+ * `mixed` across selections/lines; nothing is written back.
+ */
+export function readFormatState(state: EditorState): FormatState {
+  const ranges = state.selection.ranges;
+  const inlineValues: Record<InlineFormat, "on"[]> = {
+    bold: [],
+    italic: [],
+    strike: [],
+    highlight: [],
+    inlineCode: [],
+  };
+  const headings: number[] = [];
+  const lists: ("none" | "ul" | "ol" | "task")[] = [];
+  const quotes: boolean[] = [];
+  let inlineAvailable = false;
+  let link: FormatLink | null = null;
+
+  for (const range of ranges) {
+    const head = Math.max(0, Math.min(range.head, state.doc.length));
+    const context = detectFormatContext(state, head, -1);
+    link ??= context.link;
+    const mark = inlineMarksAt(state, head);
+    for (const format of mark) inlineValues[format].push("on");
+
+    const numbers = lineNumbers(state, range.from, range.to);
+    for (const number of numbers) {
+      const line = state.doc.line(number);
+      const { prefix, text } = prefixFor(state, number);
+      const setext = detectSetext(state.doc, number, text, prefix.heading !== null);
+      headings.push(prefix.heading?.level ?? setext?.level ?? 0);
+      lists.push((prefix.list?.kind ?? "none") as "none" | "ul" | "ol" | "task");
+      quotes.push(prefix.quote.length > 0);
+
+      if (range.empty) {
+        inlineAvailable = true;
+      } else if (!inlineAvailable) {
+        const from =
+          number === numbers[0] ? Math.max(range.from, line.from + prefix.end) : line.from;
+        const to = number === numbers[numbers.length - 1] ? Math.min(range.to, line.to) : line.to;
+        if (state.doc.sliceString(Math.max(line.from, from), Math.min(line.to, to)).trim() !== "") {
+          inlineAvailable = true;
+        }
+      }
+    }
+    if (range.empty) inlineAvailable = true;
+  }
+
+  return {
+    inlineAvailable,
+    inline: {
+      bold: mergeValue(inlineValues.bold, "off"),
+      italic: mergeValue(inlineValues.italic, "off"),
+      strike: mergeValue(inlineValues.strike, "off"),
+      highlight: mergeValue(inlineValues.highlight, "off"),
+      inlineCode: mergeValue(inlineValues.inlineCode, "off"),
+    },
+    heading: mergeValue(headings, 0) as FormatState["heading"],
+    list: mergeValue(lists, "none") as FormatState["list"],
+    quote: mergeValue(quotes, false) as FormatState["quote"],
+    inCodeBlock: ranges.every(
+      (range) => detectFormatContext(state, range.head, -1).region === "codeBlock",
+    ),
+    link,
+  };
+}

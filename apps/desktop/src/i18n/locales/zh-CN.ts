@@ -74,6 +74,16 @@ export const common = {
 } as const;
 
 export const editor = {
+  toolbar: {
+    label: "行内格式",
+    more: "更多",
+  },
+  contextMenu: {
+    label: "格式",
+    editLink: "编辑链接",
+    insertLink: "插入链接",
+    clipboardError: "剪贴板不可用，可用 ⇧右键 打开原生菜单",
+  },
   empty: {
     title: "未命名",
     placeholder: "开始写作…",
@@ -483,6 +493,42 @@ export const settings = {
 } as const;
 
 export const commandLabels = {
+  format: {
+    bold: "加粗",
+    italic: "斜体",
+    strike: "删除线",
+    inlineCode: "行内代码",
+    highlight: "高亮",
+    clear: "清除格式",
+    paragraph: "正文",
+    heading1: "标题 1",
+    heading2: "标题 2",
+    heading3: "标题 3",
+    heading4: "标题 4",
+    heading5: "标题 5",
+    heading6: "标题 6",
+    quote: "引用",
+    codeBlock: "代码块",
+    bulletList: "无序列表",
+    orderedList: "有序列表",
+    taskList: "任务列表",
+    noList: "取消列表",
+    paragraphMenu: "段落",
+    listMenu: "列表",
+  },
+  clipboard: {
+    cut: "剪切",
+    copy: "复制",
+    paste: "粘贴",
+    selectAll: "全选",
+  },
+  link: {
+    open: "打开链接",
+    copy: "复制链接地址",
+  },
+  editor: {
+    contextMenu: "格式菜单",
+  },
   file: {
     new: "新建文件",
     open: "打开文件",
@@ -515,6 +561,8 @@ export const commandLabels = {
     workspace: "工作区",
     view: "视图",
     app: "应用",
+    format: "格式",
+    clipboard: "剪贴板",
   },
   palette: {
     title: "命令面板",

@@ -52,6 +52,18 @@ describe("CommandRegistry", () => {
     expect(registry.list()).toHaveLength(2);
   });
 
+  it("warns when an extra keybinding collides with a primary or extra key", () => {
+    const warn = vi.fn();
+    const registry = new CommandRegistry({ warn });
+    registry.register(definition("format.bold", { keybinding: "Mod+B" }));
+    registry.register(definition("format.extra", { extraKeybindings: ["mod+b", "Shift+F10"] }));
+    registry.register(definition("format.other", { keybinding: "shift+f10" }));
+
+    expect(registry.getWarnings()).toHaveLength(2);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(registry.list()).toHaveLength(3);
+  });
+
   it("returns BUSY for unknown or unavailable commands", async () => {
     const registry = new CommandRegistry();
     expect(await registry.execute("missing")).toMatchObject({

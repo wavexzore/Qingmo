@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { StatusBar } from "../../components/StatusBar";
 import { ConflictBanner } from "./ConflictBanner";
+import { EditorContextSurface } from "./EditorContextSurface";
 import { RecoveryBanner } from "./recovery/RecoveryBanner";
 import { RecoveryDialog } from "./recovery/RecoveryDialog";
 import { EditorHost } from "./EditorHost";
@@ -10,6 +11,7 @@ import { useDocumentSession } from "./DocumentSessionContext";
 import { useEditor } from "./useEditor";
 import { useEditorStatus } from "./useEditorStatus";
 import { useExternalDocumentChanges } from "./useExternalDocumentChanges";
+import { useFormatCommands } from "./format/useFormatCommands";
 import { useSaveCoordinator } from "./useSaveCoordinator";
 
 function DocumentEditor() {
@@ -20,6 +22,7 @@ function DocumentEditor() {
   const status = useEditorStatus(session);
   const save = useSaveCoordinator(coordinator);
   useExternalDocumentChanges(session, coordinator);
+  useFormatCommands(session);
   const [dismissedConflict, setDismissedConflict] = useState<string | null>(null);
   const [conflictActionError, setConflictActionError] = useState<string | null>(null);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
@@ -107,12 +110,14 @@ function DocumentEditor() {
 
       <div className="flex min-h-0 w-full flex-1">
         <div className="min-h-0 min-w-0 flex-1">
-          <EditorHost
-            session={session}
-            autoFocus={untitled}
-            viewState={viewState}
-            recorder={recorder}
-          />
+          <EditorContextSurface session={session}>
+            <EditorHost
+              session={session}
+              autoFocus={untitled}
+              viewState={viewState}
+              recorder={recorder}
+            />
+          </EditorContextSurface>
         </div>
       </div>
 

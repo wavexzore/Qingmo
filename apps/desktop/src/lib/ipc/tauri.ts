@@ -237,6 +237,22 @@ export function createTauriIpc(): IpcPort {
     async appOpenExternal(href) {
       await invokeCommand(COMMANDS.appOpenExternal, { href });
     },
+    async clipboardReadText() {
+      try {
+        const clipboard = await import("@tauri-apps/plugin-clipboard-manager");
+        return await clipboard.readText();
+      } catch (error) {
+        throw normalizeError(error);
+      }
+    },
+    async clipboardWriteText(text) {
+      try {
+        const clipboard = await import("@tauri-apps/plugin-clipboard-manager");
+        await clipboard.writeText(text);
+      } catch (error) {
+        throw normalizeError(error);
+      }
+    },
     sessionViewStateGet(path, docToken) {
       return invokeCommand(COMMANDS.sessionViewStateGet, {
         path,

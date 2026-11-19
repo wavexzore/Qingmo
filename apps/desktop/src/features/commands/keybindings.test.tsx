@@ -89,6 +89,24 @@ describe("useCommandKeybindings", () => {
     await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
   });
 
+  it("matches extra keybindings as well as the primary accelerator", async () => {
+    const registry = createRegistry();
+    const run = vi.fn();
+    registry.register({
+      id: "editor.contextMenu",
+      titleKey: "commands:editor.contextMenu",
+      category: "commands:category.app",
+      extraKeybindings: ["Shift+F10"],
+      run,
+    });
+    render(<Harness options={{ registry }} />);
+
+    const event = keydown({ key: "F10", shiftKey: true });
+    window.dispatchEvent(event);
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(event.defaultPrevented).toBe(true);
+  });
+
   it("reads the registry at event time, so late registrations work", async () => {
     const registry = createRegistry();
     render(<Harness options={{ registry }} />);

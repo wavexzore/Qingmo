@@ -129,6 +129,38 @@ export { sanitizeMermaidSvg } from "./live-preview/mermaid-sanitize";
 export { livePreviewTheme } from "./live-preview/theme";
 export { minimapExtension } from "./minimap/minimap";
 export type { MinimapOptions, MinimapState } from "./minimap/minimap";
+export {
+  detectFormatContext,
+  INLINE_NODE_NAMES,
+  readFormatState,
+  type FormatContext,
+  type FormatLink,
+  type FormatRegion,
+  type FormatState,
+  type InlineFormat,
+} from "./format/context";
+export {
+  detectSetext,
+  isSetextUnderline,
+  parseLinePrefix,
+  renderLinePrefix,
+  withHeading,
+  withList,
+  withoutHeading,
+  withoutList,
+  withoutQuote,
+  type LinePrefix,
+  type ParsedLinePrefix,
+} from "./format/prefix";
+export { applyBlockFormat, type BlockAction } from "./format/block";
+export { applyInlineFormat, applyInlineUnwrapAll, applyLink } from "./format/inline";
+export {
+  applyClearFormat,
+  applyFormatCommand,
+  INLINE_COMMANDS,
+  isolateHistory,
+  type FormatCommand,
+} from "./format/commands";
 
 /**
  * Editor presentation modes. The CodeMirror mode compartment reconfigures

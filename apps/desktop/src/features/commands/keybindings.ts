@@ -125,12 +125,12 @@ export function useCommandKeybindings(options: CommandKeybindingOptions = {}): v
       if (event.defaultPrevented || event.isComposing) {
         return;
       }
-      const binding = eventToKeybinding(event);
-      if (!binding) {
+      const bindingForEvent = eventToKeybinding(event);
+      if (!bindingForEvent) {
         return;
       }
 
-      if (binding === normalizeKeybinding(PALETTE_KEYBINDING)) {
+      if (bindingForEvent === normalizeKeybinding(PALETTE_KEYBINDING)) {
         if (onOpenPalette) {
           event.preventDefault();
           onOpenPalette();
@@ -138,12 +138,13 @@ export function useCommandKeybindings(options: CommandKeybindingOptions = {}): v
         return;
       }
 
-      const command = registry
-        .list()
-        .find(
-          (candidate) =>
-            candidate.keybinding && normalizeKeybinding(candidate.keybinding) === binding,
-        );
+      const command = registry.list().find((candidate) => {
+        const bindings = [
+          ...(candidate.keybinding ? [candidate.keybinding] : []),
+          ...(candidate.extraKeybindings ?? []),
+        ];
+        return bindings.some((binding) => normalizeKeybinding(binding) === bindingForEvent);
+      });
       if (!command || (command.when && !command.when())) {
         return;
       }

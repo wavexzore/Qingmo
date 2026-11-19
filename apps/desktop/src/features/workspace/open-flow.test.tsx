@@ -202,6 +202,8 @@ describe("openFile", () => {
       appSetLivePreview: vi.fn(),
       appApplyLocale: vi.fn(),
       appOpenExternal: vi.fn(),
+      clipboardReadText: vi.fn(async () => ""),
+      clipboardWriteText: vi.fn(async () => undefined),
       sessionViewStateGet: vi.fn(),
       sessionViewStateSet: vi.fn(),
       sessionDraftWrite: vi.fn(),
@@ -546,7 +548,7 @@ describe("blank editor -> editor open flow", () => {
 
     expect(await screen.findByRole("dialog", { name: "命令面板" })).toBeInTheDocument();
     const options = screen.getAllByRole("option");
-    expect(options).toHaveLength(10);
+    expect(options.length).toBeGreaterThanOrEqual(27);
     expect(options.map((option) => option.textContent)).toEqual(
       expect.arrayContaining([
         expect.stringContaining("新建文件"),
@@ -556,6 +558,7 @@ describe("blank editor -> editor open flow", () => {
         expect.stringContaining("切换大纲"),
         expect.stringContaining("切换实时预览"),
         expect.stringContaining("切换主题"),
+        expect.stringContaining("加粗"),
         expect.stringContaining("检查更新"),
       ]),
     );

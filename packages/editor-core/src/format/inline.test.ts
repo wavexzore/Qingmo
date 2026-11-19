@@ -1,0 +1,191 @@
+import { EditorSelection, EditorState } from "@codemirror/state";
+import { describe, expect, it } from "vitest";
+
+import { createEditorState } from "../createEditor";
+import { applyInlineFormat, applyInlineUnwrapAll, applyLink } from "./inline";
+
+function run(
+  doc: string,
+  selection: { anchor: number; head: number },
+  format: Parameters<typeof applyInlineFormat>[1],
+): { text: string; from: number; to: number } | null {
+  const state = createEditorState({ doc, selection });
+  const spec = applyInlineFormat(state, format);
+  if (!spec) return null;
+  const result = state.update(spec);
+  const range = result.state.selection.main;
+  return { text: result.state.doc.toString(), from: range.from, to: range.to };
+}
+
+function runRanges(
+  doc: string,
+  ranges: [number, number][],
+  format: Parameters<typeof applyInlineFormat>[1],
+): string | null {
+  const state = EditorState.create({
+    doc,
+    selection: EditorSelection.create(ranges.map(([from, to]) => EditorSelection.range(from, to))),
+    extensions: [EditorState.allowMultipleSelections.of(true)],
+  });
+  const spec = applyInlineFormat(state, format);
+  return spec ? state.update(spec).state.doc.toString() : null;
+}
+
+function link(
+  doc: string,
+  from: number,
+  to = from,
+): { text: string; from: number; to: number } | null {
+  const state = createEditorState({ doc, selection: { anchor: from, head: to } });
+  const spec = applyLink(state);
+  if (!spec) return null;
+  const result = state.update(spec);
+  const range = result.state.selection.main;
+  return { text: result.state.doc.toString(), from: range.from, to: range.to };
+}
+
+describe("applyInlineFormat wrapping", () => {
+  it("wraps a selection and keeps it on the text", () => {
+    expect(run("hello", { anchor: 0, head: 5 }, "bold")).toEqual({
+      text: "**hello**",
+      from: 2,
+      to: 7,
+    });
+  });
+
+  it("wraps with every marker", () => {
+    expect(run("x", { anchor: 0, head: 1 }, "italic")?.text).toBe("*x*");
+    expect(run("x", { anchor: 0, head: 1 }, "strike")?.text).toBe("~~x~~");
+    expect(run("x", { anchor: 0, head: 1 }, "highlight")?.text).toBe("==x==");
+    expect(run("x", { anchor: 0, head: 1 }, "inlineCode")?.text).toBe("`x`");
+  });
+
+  it("escapes markers that touch the content edges", () => {
+    expect(run("*a*", { anchor: 0, head: 3 }, "bold")?.text).toBe("**\\*a\\***");
+    expect(run("`a`", { anchor: 0, head: 3 }, "strike")?.text).toBe("~~`a`~~");
+  });
+
+  it("keeps surrounding whitespace outside the markers", () => {
+    expect(run(" a ", { anchor: 0, head: 3 }, "bold")?.text).toBe(" **a** ");
+  });
+
+  it("wraps each line and leaves block prefixes alone", () => {
+    expect(run("- a\n- b", { anchor: 0, head: 7 }, "bold")?.text).toBe("- **a**\n- **b**");
+  });
+
+  it("uses a longer fence and padding for code", () => {
+    expect(run("a`b", { anchor: 0, head: 3 }, "inlineCode")?.text).toBe("``a`b``");
+    expect(run("`a", { anchor: 0, head: 2 }, "inlineCode")?.text).toBe("`` `a ``");
+  });
+
+  it("wraps the word under an empty caret", () => {
+    expect(run("hello world", { anchor: 3, head: 3 }, "bold")?.text).toBe("**hello** world");
+  });
+
+  it("inserts empty markers and centers the caret when no word exists", () => {
+    expect(run("", { anchor: 0, head: 0 }, "bold")).toEqual({
+      text: "****",
+      from: 2,
+      to: 2,
+    });
+    expect(run("", { anchor: 0, head: 0 }, "inlineCode")?.text).toBe("``");
+  });
+
+  it("merges overlapping ranges so characters are wrapped once", () => {
+    expect(
+      runRanges(
+        "abcdef",
+        [
+          [0, 3],
+          [2, 5],
+        ],
+        "bold",
+      ),
+    ).toBe("**abcde**f");
+  });
+
+  it("keeps disjoint ranges independent", () => {
+    expect(
+      runRanges(
+        "abcdef",
+        [
+          [0, 2],
+          [4, 5],
+        ],
+        "italic",
+      ),
+    ).toBe("*ab*cd*e*f");
+  });
+});
+
+describe("applyInlineFormat unwrapping", () => {
+  it("removes existing markers instead of nesting", () => {
+    expect(run("**hello**", { anchor: 2, head: 7 }, "bold")?.text).toBe("hello");
+    expect(run("*x*", { anchor: 1, head: 2 }, "italic")?.text).toBe("x");
+  });
+
+  it("strips one escape layer on unwrap", () => {
+    expect(run("**\\*a\\***", { anchor: 0, head: 9 }, "bold")?.text).toBe("*a*");
+  });
+
+  it("is idempotent across two applications", () => {
+    const first = run("word", { anchor: 0, head: 4 }, "strike");
+    expect(first).not.toBeNull();
+    const second = run(
+      first?.text ?? "",
+      { anchor: first?.from ?? 0, head: first?.to ?? 0 },
+      "strike",
+    );
+    expect(second?.text).toBe("word");
+  });
+
+  it("keeps already-covered lines and wraps the rest", () => {
+    expect(run("- **a**\n- b", { anchor: 0, head: 11 }, "bold")?.text).toBe("- **a**\n- **b**");
+  });
+});
+
+describe("applyInlineUnwrapAll", () => {
+  it("removes marks of every kind", () => {
+    const state = createEditorState({ doc: "**a** ==b== `c`", selection: { anchor: 0, head: 15 } });
+    const spec = applyInlineUnwrapAll(state);
+    expect(spec && state.update(spec).state.doc.toString()).toBe("a b c");
+  });
+
+  it("returns null when nothing is marked", () => {
+    const state = createEditorState({ doc: "plain", selection: { anchor: 0, head: 5 } });
+    expect(applyInlineUnwrapAll(state)).toBeNull();
+  });
+});
+
+describe("applyLink", () => {
+  it("wraps the selection and selects the url placeholder", () => {
+    expect(link("text", 0, 4)).toEqual({
+      text: "[text](url)",
+      from: 7,
+      to: 10,
+    });
+  });
+
+  it("inserts empty brackets with the caret inside on an empty selection", () => {
+    expect(link("", 0)).toEqual({ text: "[](url)", from: 1, to: 1 });
+  });
+
+  it("selects the existing href", () => {
+    const result = link("[label](https://e.test)", 1);
+    expect(result).toEqual({
+      text: "[label](https://e.test)",
+      from: 8,
+      to: 22,
+    });
+  });
+
+  it("folds newlines and unescapes brackets in labels", () => {
+    expect(link("a\nb", 0, 3)?.text).toBe("[a b](url)");
+    expect(link("\\[x\\]", 0, 5)?.text).toBe("[[x]](url)");
+  });
+
+  it("edits the label of a link without an href", () => {
+    const result = link("[label][ref]", 1);
+    expect(result?.text).toBe("[[](url)label][ref]");
+  });
+});

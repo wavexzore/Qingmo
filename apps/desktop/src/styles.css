@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@qingmo/ui/tokens.css";
+@source "../../../packages/ui/src";
 
 /*
  * Line numbers hang in the writing area's fixed left inset: source mode shows

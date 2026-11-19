@@ -63,6 +63,11 @@ export interface E2eBridge {
   getLocaleCalls(): ApplyLocaleRequest[];
   /** External links the editor asked the OS to open, in call order. */
   getOpenedLinks(): string[];
+  /** Seeds the fake clipboard for paste tests. */
+  setClipboard(text: string): void;
+  /** Text currently on the fake clipboard. */
+  getClipboard(): string;
+  getClipboardCalls(): { reads: number; writes: string[] };
   setLogFileCount(count: number): void;
   setUpdateAvailable(update: E2eUpdateInfo | null): void;
   setUpdateError(operation: "check" | "download" | "install", code: AppErrorCode | null): void;
@@ -168,6 +173,9 @@ export function createE2eServices(): {
     getLivePreviewMenuCalls: () => [...ipc.livePreviewCalls],
     getLocaleCalls: () => [...ipc.localeCalls],
     getOpenedLinks: () => [...ipc.openedLinks],
+    setClipboard: (text) => ipc.setClipboard(text),
+    getClipboard: () => ipc.clipboardText,
+    getClipboardCalls: () => ({ reads: ipc.clipboardReadCalls, writes: [...ipc.clipboardWrites] }),
     setLogFileCount: (count) => {
       logs.fileCount = count;
     },

@@ -76,6 +76,16 @@ export const common = {
 } as const;
 
 export const editor = {
+  toolbar: {
+    label: "Inline formatting",
+    more: "More",
+  },
+  contextMenu: {
+    label: "Format",
+    editLink: "Edit link",
+    insertLink: "Insert link",
+    clipboardError: "Clipboard unavailable; use ⇧right-click for the native menu",
+  },
   empty: {
     title: "Untitled",
     placeholder: "Start writing…",
@@ -493,6 +503,42 @@ export const settings = {
 } as const;
 
 export const commandLabels = {
+  format: {
+    bold: "Bold",
+    italic: "Italic",
+    strike: "Strikethrough",
+    inlineCode: "Inline code",
+    highlight: "Highlight",
+    clear: "Clear formatting",
+    paragraph: "Paragraph",
+    heading1: "Heading 1",
+    heading2: "Heading 2",
+    heading3: "Heading 3",
+    heading4: "Heading 4",
+    heading5: "Heading 5",
+    heading6: "Heading 6",
+    quote: "Blockquote",
+    codeBlock: "Code block",
+    bulletList: "Bulleted list",
+    orderedList: "Numbered list",
+    taskList: "Task list",
+    noList: "Remove list",
+    paragraphMenu: "Paragraph",
+    listMenu: "List",
+  },
+  clipboard: {
+    cut: "Cut",
+    copy: "Copy",
+    paste: "Paste",
+    selectAll: "Select all",
+  },
+  link: {
+    open: "Open link",
+    copy: "Copy link address",
+  },
+  editor: {
+    contextMenu: "Format menu",
+  },
   file: {
     new: "New file",
     open: "Open file",
@@ -525,6 +571,8 @@ export const commandLabels = {
     workspace: "Workspace",
     view: "View",
     app: "Application",
+    format: "Format",
+    clipboard: "Clipboard",
   },
   palette: {
     title: "Command palette",

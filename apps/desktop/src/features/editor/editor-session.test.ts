@@ -639,4 +639,111 @@ describe("EditorSession", () => {
     unsubscribe();
     session.dispose();
   });
+
+  it("edit rejects read-only sessions and empty specs", () => {
+    const readOnly = EditorSession.create(payload({ readOnly: true }));
+    expect(readOnly.edit({ changes: { from: 0, insert: "x" } })).toBe(false);
+    expect(readOnly.readText()).toBe("# Hello\n\nbody\n");
+    readOnly.dispose();
+
+    const editable = EditorSession.create(payload());
+    expect(editable.edit(() => null)).toBe(false);
+    expect(editable.readText()).toBe("# Hello\n\nbody\n");
+    editable.dispose();
+  });
+
+  it("edit commits without a view, marks dirty and uses the format user event", () => {
+    const session = EditorSession.createUntitled("draft", { initialText: "word" });
+    const changes = vi.fn();
+    session.onDocChanged(changes);
+
+    expect(
+      session.edit((state) => ({
+        changes: { from: 0, to: state.doc.length, insert: "**word**" },
+      })),
+    ).toBe(true);
+
+    expect(session.readText()).toBe("**word**");
+    expect(session.getSnapshot().saveState).toBe("dirty");
+    expect(changes).toHaveBeenCalledTimes(1);
+    session.dispose();
+  });
+
+  it("selectForContextMenu keeps a selection around the pointer and collapses outside", () => {
+    const session = EditorSession.createUntitled("draft", { initialText: "abcdef" });
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const view = new EditorView({ state: session.editorState, parent });
+    session.attach(view);
+
+    try {
+      view.dispatch({ selection: { anchor: 1, head: 4 } });
+      session.selectForContextMenu(2);
+      expect(view.state.selection.main).toMatchObject({ from: 1, to: 4 });
+
+      session.selectForContextMenu(5);
+      expect(view.state.selection.main).toMatchObject({ from: 5, to: 5 });
+    } finally {
+      session.detach(view);
+      view.destroy();
+      parent.remove();
+      session.dispose();
+    }
+  });
+
+  it("queues edits and selections during an IME composition and flushes on end", () => {
+    const session = EditorSession.createUntitled("draft", { initialText: "word" });
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const view = new EditorView({ state: session.editorState, parent });
+    session.attach(view);
+    Object.defineProperty(view, "composing", { configurable: true, get: () => true });
+
+    try {
+      expect(session.edit(() => ({ changes: { from: 0, insert: "**" } }))).toBe(true);
+      session.selectForContextMenu(2);
+      expect(session.readText()).toBe("word");
+      expect(view.state.selection.main.head).toBe(0);
+
+      view.contentDOM.dispatchEvent(new CompositionEvent("compositionend"));
+      expect(session.readText()).toBe("**word");
+
+      Object.defineProperty(view, "composing", { configurable: true, get: () => false });
+      session.selectForContextMenu(2);
+      expect(view.state.selection.main.head).toBe(2);
+    } finally {
+      session.detach(view);
+      view.destroy();
+      parent.remove();
+      session.dispose();
+    }
+  });
+
+  it("drops queued work on detach and replacePayload", () => {
+    const session = EditorSession.createUntitled("draft", { initialText: "word" });
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const view = new EditorView({ state: session.editorState, parent });
+    session.attach(view);
+    Object.defineProperty(view, "composing", { configurable: true, get: () => true });
+
+    session.edit(() => ({ changes: { from: 0, insert: "X" } }));
+    session.detach(view);
+    view.destroy();
+
+    session.replacePayload(
+      payload({ docToken: session.docToken, text: "base", size: 4, textUnits: 4 }),
+    );
+    const replacement = document.createElement("div");
+    document.body.append(replacement);
+    const next = new EditorView({ state: session.editorState, parent: replacement });
+    session.attach(next);
+    next.contentDOM.dispatchEvent(new CompositionEvent("compositionend"));
+
+    expect(session.readText()).toBe("base");
+    session.detach(next);
+    next.destroy();
+    replacement.remove();
+    session.dispose();
+  });
 });
