@@ -25,6 +25,31 @@ const INLINE_HINT = /[\\*_~=`[\]<>]/;
 /** Table/HTML/code markers that make a syntax-tree scan worthwhile. */
 const STRUCTURAL_HINT = /\||<|%|^(?: {4}|\t)/m;
 
+/** Contiguous non-blank block around the selection, capped at 100 lines each way. */
+export function structuralHintRange(
+  state: EditorState,
+  first: number,
+  last: number,
+): { from: number; to: number } {
+  let hintFirst = first;
+  while (
+    hintFirst > 1 &&
+    first - hintFirst < 100 &&
+    state.doc.line(hintFirst - 1).text.trim() !== ""
+  ) {
+    hintFirst -= 1;
+  }
+  let hintLast = last;
+  while (
+    hintLast < state.doc.lines &&
+    hintLast - last < 100 &&
+    state.doc.line(hintLast + 1).text.trim() !== ""
+  ) {
+    hintLast += 1;
+  }
+  return { from: state.doc.line(hintFirst).from, to: state.doc.line(hintLast).to };
+}
+
 export function hasStructuralHints(state: EditorState, from: number, to: number): boolean {
   const cached = structuralHintCache.get(state.doc);
   if (cached && cached.from === from && cached.to === to) return cached.value;
@@ -253,9 +278,12 @@ export function protectedLines(
   // Enough for the selected span, capped like `treeAt`; 50 ms cannot cover a
   // multi-megabyte select-all and would leave every table unguarded.
   // The tree only has to cover the selection: a table at the top of a long
-  // document must not make a single tail command parse the whole file.
-  const hintFrom = state.doc.line(Math.max(1, first - 100)).from;
-  const hintTo = state.doc.line(Math.min(state.doc.lines, last + 100)).to;
+  // document must not make a single tail command parse the whole file. Extend
+  // over the contiguous block only, so a table far above a separated paragraph
+  // does not trigger a parse.
+  const hint = structuralHintRange(state, first, last);
+  const hintFrom = hint.from;
+  const hintTo = hint.to;
   const needsTree = hasStructuralHints(state, hintFrom, hintTo);
   let tree =
     providedTree && providedTree.length >= endPos

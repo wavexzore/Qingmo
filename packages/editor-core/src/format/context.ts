@@ -16,7 +16,12 @@ import { tocPreview } from "../live-preview/toc";
 import { treeAt } from "./inline";
 import { INLINE_NODE_NAMES, type InlineFormat } from "./markers";
 import { parseLinePrefix } from "./prefix";
-import { hasInlineHints, hasStructuralHints, protectedLines } from "./protected";
+import {
+  hasInlineHints,
+  hasStructuralHints,
+  protectedLines,
+  structuralHintRange,
+} from "./protected";
 import { formatLine, selectedLineNumbers, setextUnderlines, withUnderlinedHeading } from "./lines";
 
 export type FormatRegion =
@@ -334,10 +339,9 @@ function computeFormatState(state: EditorState): FormatState {
   // replay the 8 ms slice against the same prefix until each range timed out.
   // Structural documents get the same tree so HTML/table probes see ancestors
   // far above the caret; plain documents skip the parse entirely.
-  const hintFrom = state.doc.line(Math.max(1, firstLine - 100)).from;
-  const hintTo = state.doc.line(Math.min(state.doc.lines, lastLine + 100)).to;
+  const hint = structuralHintRange(state, firstLine, lastLine);
   const sharedTree =
-    hasInlineHints(state) || hasStructuralHints(state, hintFrom, hintTo)
+    hasInlineHints(state) || hasStructuralHints(state, hint.from, hint.to)
       ? treeAt(
           state,
           Math.max(
