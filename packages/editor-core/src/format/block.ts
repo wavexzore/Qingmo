@@ -17,7 +17,7 @@ import {
   type LinePrefix,
 } from "./prefix";
 import { readFormatLines, setextUnderlines, withUnderlinedHeading, type FormatLine } from "./lines";
-import { closesFence, contentColumn, protectedLines } from "./protected";
+import { closesFence, fenceColumn, protectedLines } from "./protected";
 
 interface Change {
   from: number;
@@ -131,7 +131,7 @@ function fenceRemoval(state: EditorState, lines: readonly FormatLine[]): Transac
   const opening = state.doc.lineAt(node.from);
   const openingPrefix = parseLinePrefix(opening.text);
   const quoteDepth = (openingPrefix.quote.match(/>/g) ?? []).length;
-  const indent = Math.max(openingPrefix.indent.length, contentColumn(openingPrefix, opening.text));
+  const indent = fenceColumn(openingPrefix, opening.text);
   const lastContent = state.doc.lineAt(Math.min(node.to, state.doc.length));
   // An unclosed fence has no closing line: the last content line must stay.
   // The closer also has to use the opener's character, run length and quote

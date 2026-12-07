@@ -87,6 +87,13 @@ export function contentColumn(prefix: ReturnType<typeof parseLinePrefix>, text: 
   return indentColumns(prefix.indent) + prefix.quote.length + indentColumns(rest);
 }
 
+/** Column of the fence characters themselves (after a list marker or spaces). */
+export function fenceColumn(prefix: ReturnType<typeof parseLinePrefix>, text: string): number {
+  let end = prefix.end;
+  while (end < text.length && (text.charAt(end) === " " || text.charAt(end) === "\t")) end += 1;
+  return indentColumns(text.slice(0, end));
+}
+
 /**
  * Four-space lines are usually indented code, but inside a list item the item's
  * content indent is already consumed, so `1. item\n    ````
@@ -134,6 +141,7 @@ function delimiterLines(doc: Text): LineSets {
     run: number;
     quoteDepth: number;
     indent: number;
+    closerIndent: number;
     listCol: number | null;
     inList: boolean;
   } | null = null;
@@ -148,7 +156,7 @@ function delimiterLines(doc: Text): LineSets {
       const prefix = parseLinePrefix(raw);
       const content = contentColumn(prefix, raw);
       if (
-        closesFence(raw, fence.quoteDepth, fence.char, fence.run, Math.max(fence.indent, content))
+        closesFence(raw, fence.quoteDepth, fence.char, fence.run, fence.closerIndent)
       ) {
         sets.delimiters.add(number);
         fence = null;
@@ -211,6 +219,7 @@ function delimiterLines(doc: Text): LineSets {
         run: match[1]!.length,
         quoteDepth: (prefix.quote.match(/>/g) ?? []).length,
         indent: listIndent ?? markerBase ?? content,
+        closerIndent: Math.max(fenceColumn(prefix, raw), listIndent ?? 0),
         listCol: prefix.list ? indentColumns(prefix.indent) + prefix.quote.length : null,
         inList: markerBase !== null || listIndent !== null,
       };

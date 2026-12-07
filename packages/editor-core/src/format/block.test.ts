@@ -422,6 +422,13 @@ describe("code blocks", () => {
     expect(run(tabbed, 0, tabbed.length, "codeBlock")).toBe("a\n\t```");
     const three = "```\na\n   ```";
     expect(run(three, 0, three.length, "codeBlock")).toBe("a\n");
+    const tabContent = "```\na\n\t```\nb\n```\ntail\n";
+    const tabState = createEditorState({ doc: tabContent });
+    expect([...protectedLines(tabState, 4, 4)]).toContain(4);
+    const tail = tabState.doc.line(6);
+    expect(run(tabContent, tail.from, tail.to, "heading2")).toBe(
+      "```\na\n\t```\nb\n```\n## tail\n",
+    );
   });
 
   it("removes quoted list fences and stops at an implicit list end", () => {
