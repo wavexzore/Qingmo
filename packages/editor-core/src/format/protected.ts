@@ -61,7 +61,7 @@ function delimiterLines(doc: Text): LineSets {
     return sets;
   }
 
-  let fence: { char: string; run: number; quoteDepth: number } | null = null;
+  let fence: { char: string; run: number; quoteDepth: number; indent: number } | null = null;
   let math = false;
   const lines = source.split("\n");
   for (let index = 0; index < lines.length; index += 1) {
@@ -70,7 +70,7 @@ function delimiterLines(doc: Text): LineSets {
     if (fence) {
       // Closing fences may repeat the opener's quote container and list
       // indentation, but a list marker inside a fence is content.
-      if (closesFence(raw, fence.quoteDepth, fence.char, fence.run)) {
+      if (closesFence(raw, fence.quoteDepth, fence.char, fence.run, fence.indent)) {
         sets.delimiters.add(number);
         fence = null;
         continue;
@@ -98,6 +98,7 @@ function delimiterLines(doc: Text): LineSets {
         char: match[1]!.charAt(0),
         run: match[1]!.length,
         quoteDepth: (prefix.quote.match(/>/g) ?? []).length,
+        indent: prefix.indent.length,
       };
       sets.delimiters.add(number);
       continue;
@@ -113,12 +114,30 @@ function delimiterLines(doc: Text): LineSets {
   return sets;
 }
 
-/** Exactly the opener's quote nesting; indent is free, a list marker inside a fence is content. */
-export function closesFence(text: string, quoteDepth: number, char: string, run: number): boolean {
-  let body = text.replace(/^[ \t]*/, "");
+/**
+ * Closing fence in the opener's container. Each quote marker may be indented
+ * up to three columns and take one following space; the fence may then sit up
+ * to three columns past the opener (`indent`), which keeps list fences aligned.
+ */
+export function closesFence(
+  text: string,
+  quoteDepth: number,
+  char: string,
+  run: number,
+  indent = 0,
+): boolean {
+  const strip = (source: string): string => {
+    let count = 0;
+    while (count < source.length && count < indent + 3 && /[ \t]/.test(source.charAt(count))) {
+      count += 1;
+    }
+    return source.slice(count);
+  };
+  let body = strip(text);
   for (let depth = 0; depth < quoteDepth; depth += 1) {
     if (!body.startsWith(">")) return false;
     body = body.slice(1).replace(/^[ \t]?/, "");
+    body = strip(body);
   }
   const match = /^(`{3,}|~{3,})/.exec(body);
   return (

@@ -320,6 +320,7 @@ describe("code blocks", () => {
 
   it("removes quoted, indented and longer fences", () => {
     expect(run("> ```\n> # code\n> ```\n\nbody", 0, 20, "codeBlock")).toBe("> # code\n\nbody");
+    expect(run("> ```\n> a\n>   ```", 0, 19, "codeBlock")).toBe("> a\n");
     expect(run("  ```\n  a\n  ```", 0, 13, "codeBlock")).toBe("  a\n");
     expect(run("````\nx ``` y\n````", 0, 15, "codeBlock")).toBe("x ``` y\n");
   });
@@ -331,9 +332,11 @@ describe("code blocks", () => {
     expect(run(table, 0, table.length, "codeBlock")).toBe(`~~~\n${table}\n~~~`);
   });
 
-  it("does not accept a deeper quote as a closer", () => {
+  it("does not accept a deeper quote or a four-space line as a closer", () => {
     const doc = "```\na\n> ```";
     expect(run(doc, 0, doc.length, "codeBlock")).toBe("a\n> ```");
+    const indented = "```\na\n    ```";
+    expect(run(indented, 0, indented.length, "codeBlock")).toBe("a\n    ```");
   });
 
   it("keeps the content of an unclosed fence", () => {

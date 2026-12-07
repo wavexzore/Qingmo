@@ -134,6 +134,7 @@ function fenceRemoval(state: EditorState, lines: readonly FormatLine[]): Transac
   const opening = state.doc.lineAt(node.from);
   const openingPrefix = parseLinePrefix(opening.text);
   const quoteDepth = (openingPrefix.quote.match(/>/g) ?? []).length;
+  const indent = openingPrefix.indent.length;
   const lastContent = state.doc.lineAt(Math.min(node.to, state.doc.length));
   // An unclosed fence has no closing line: the last content line must stay.
   // The closer also has to use the opener's character, run length and quote
@@ -141,7 +142,7 @@ function fenceRemoval(state: EditorState, lines: readonly FormatLine[]): Transac
   const fence = /([`~])\1{2,}/.exec(opening.text);
   const marker = fence?.[1] ?? "`";
   const run = fence?.[0].length ?? 3;
-  const closed = closesFence(lastContent.text, quoteDepth, marker, run);
+  const closed = closesFence(lastContent.text, quoteDepth, marker, run, indent);
   const closing = closed ? lastContent : null;
   if (closing && opening.number === closing.number) return null;
   // Unclosed fence after leading prose is better re-wrapped than removed:
