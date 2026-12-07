@@ -153,6 +153,11 @@ function delimiterLines(doc: Text): LineSets {
     const info = match ? body.slice(match[1]!.length) : "";
     const content = contentColumn(prefix, raw);
     const listIndent = prefix.list ? null : listContentIndent(doc, number, content);
+    const markerBase = prefix.list
+      ? indentColumns(prefix.indent) +
+        prefix.quote.length +
+        indentColumns(`${prefix.list.marker}${prefix.list.gap}`)
+      : null;
     const indentedCode = content >= 4 && !prefix.list && !prefix.quote && listIndent === null;
     if (
       match &&
@@ -164,7 +169,7 @@ function delimiterLines(doc: Text): LineSets {
         char: match[1]!.charAt(0),
         run: match[1]!.length,
         quoteDepth: (prefix.quote.match(/>/g) ?? []).length,
-        indent: listIndent ?? (prefix.list ? content : contentColumn(prefix, raw)),
+        indent: listIndent ?? markerBase ?? content,
         listCol: prefix.list ? indentColumns(prefix.indent) + prefix.quote.length : null,
       };
       sets.delimiters.add(number);
