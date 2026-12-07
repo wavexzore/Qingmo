@@ -231,19 +231,6 @@ const lines = [
   "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
 ];
 
-if (report.formatting.length > 0) {
-  lines.push(
-    "",
-    "## 选区全选加粗（Node/jsdom，5 次计时）",
-    "",
-    "| 形状 | 行数 | 单元 | p50 / p95 (ms) |",
-    "|---|---:|---:|---:|",
-  );
-  for (const item of report.formatting) {
-    lines.push(`| ${item.shape} | ${item.lines} | ${item.units} | ${fmt(item.summary)} |`);
-  }
-}
-
 for (const item of fixtures) {
   const decorateCell = item.decorate_ms.skipped
     ? "skipped（LP 关闭）"
@@ -255,6 +242,19 @@ for (const item of fixtures) {
       item.node_peak_rss_mb.value
     } |`,
   );
+}
+
+if (report.formatting.length > 0) {
+  lines.push(
+    "",
+    "## 选区全选加粗（Node/jsdom，5 次计时）",
+    "",
+    "| 形状 | 行数 | 单元 | p50 / p95 (ms) |",
+    "|---|---:|---:|---:|",
+  );
+  for (const item of report.formatting) {
+    lines.push(`| ${item.shape} | ${item.lines} | ${item.units} | ${fmt(item.summary)} |`);
+  }
 }
 
 lines.push(

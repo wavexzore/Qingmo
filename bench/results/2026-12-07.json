@@ -1,0 +1,694 @@
+{
+  "task": "T-017",
+  "capturedAt": "2026-12-07T06:09:41.164Z",
+  "commit": "2ef8128-dirty",
+  "environment": {
+    "platform": "darwin arm64",
+    "release": "25.1.0",
+    "cpu": "Apple M3 Max",
+    "totalMemGb": 128,
+    "node": "v26.12.1",
+    "rust": "rustc 1.91.1 (ed61e7d7e 2025-11-07)"
+  },
+  "definitions": {
+    "open_ms": "createEditorState for an already-received FilePayload (fake adapter)",
+    "ipc_copy_ms": "JSON.stringify + JSON.parse of FilePayload (proxy)",
+    "decorate_ms": "80-line viewport, ensureSyntaxTree budget 8ms + decoration specs",
+    "key_p95_ms": "single-character dispatch/update p95",
+    "save_ms": "real AtomicWriter::write on a temp copy (release build)",
+    "max_rss_mb": "real Tauri process RSS after open (manual, ps)"
+  },
+  "fixtures": [
+    {
+      "fixture": "small",
+      "bytes": 10240,
+      "lines": 419,
+      "sha256": "f2b1a535acbbea91f6daece14e2de871d212b6d175a7cdba031821a7eff7f9d4",
+      "open_ms": {
+        "summary": {
+          "count": 20,
+          "min": 0.807,
+          "p50": 0.957,
+          "p95": 1.902,
+          "max": 4.285,
+          "mean": 1.224
+        },
+        "source": "EditorSession.create -> createEditorState (fake IPC payload)"
+      },
+      "ipc_copy_ms": {
+        "summary": {
+          "count": 20,
+          "min": 0.025,
+          "p50": 0.028,
+          "p95": 0.042,
+          "max": 0.044,
+          "mean": 0.031
+        },
+        "source": "JSON round-trip of FilePayload; proxy, not the Tauri transport"
+      },
+      "decorate_ms": {
+        "summary": {
+          "count": 20,
+          "min": 0.231,
+          "p50": 0.332,
+          "p95": 0.73,
+          "max": 3.036,
+          "mean": 0.529
+        },
+        "skipped": false,
+        "skipReason": null,
+        "specs": 161,
+        "viewportLines": 80,
+        "viewMountMs": 82.48895799999997,
+        "source": "ensureSyntaxTree(8ms) + buildLivePreviewDecorations"
+      },
+      "key_p95_ms": {
+        "value": 1.782,
+        "p50": 0.749,
+        "count": 80,
+        "source": "EditorView.dispatch (real view, LP on)"
+      },
+      "save_ms": {
+        "summary": {
+          "count": 30,
+          "max": 13.928,
+          "mean": 10.819,
+          "min": 9.417,
+          "p50": 10.696,
+          "p95": 12.752
+        },
+        "source": "AtomicWriter::write (real temp file, release build)"
+      },
+      "fake_save_ms": {
+        "summary": {
+          "count": 30,
+          "min": 0.068,
+          "p50": 0.072,
+          "p95": 0.091,
+          "max": 0.097,
+          "mean": 0.076
+        },
+        "readTextMs": {
+          "count": 30,
+          "min": 0.005,
+          "p50": 0.005,
+          "p95": 0.03,
+          "max": 0.04,
+          "mean": 0.01
+        },
+        "source": "FakeIpc.documentWriteAtomic (encode + FNV hash + copy)"
+      },
+      "max_rss_mb": {
+        "value": 171.1,
+        "source": "ps -o rss= after opening the file in the real Tauri app"
+      },
+      "node_peak_rss_mb": {
+        "value": 205.1,
+        "source": "process.resourceUsage().maxRSS"
+      },
+      "manual_tauri": {
+        "openMs": 328.3,
+        "saveMs": 23.4,
+        "rssMb": 171.1,
+        "livePreview": true,
+        "runs": [
+          {
+            "openMs": 343,
+            "saveMs": 19.7,
+            "rssMb": 171.7
+          },
+          {
+            "openMs": 323.4,
+            "saveMs": 23.4,
+            "rssMb": 171
+          },
+          {
+            "openMs": 328.3,
+            "saveMs": 44.2,
+            "rssMb": 171.1
+          }
+        ],
+        "notes": "10 KiB；保存后文件 +1 字节（插入 z），状态栏回到“已同步”。"
+      }
+    },
+    {
+      "fixture": "medium",
+      "bytes": 1048576,
+      "lines": 41618,
+      "sha256": "76bac1fd0465fb409b1d559b31c8c0c2a752e9e5bf61bf14596f7252f14e63c4",
+      "open_ms": {
+        "summary": {
+          "count": 8,
+          "min": 2.932,
+          "p50": 6.159,
+          "p95": 50.245,
+          "max": 50.245,
+          "mean": 14.825
+        },
+        "source": "EditorSession.create -> createEditorState (fake IPC payload)"
+      },
+      "ipc_copy_ms": {
+        "summary": {
+          "count": 8,
+          "min": 1.373,
+          "p50": 1.514,
+          "p95": 6.655,
+          "max": 6.655,
+          "mean": 2.536
+        },
+        "source": "JSON round-trip of FilePayload; proxy, not the Tauri transport"
+      },
+      "decorate_ms": {
+        "summary": {
+          "count": 10,
+          "min": 0.247,
+          "p50": 0.301,
+          "p95": 1.17,
+          "max": 1.17,
+          "mean": 0.408
+        },
+        "skipped": false,
+        "skipReason": null,
+        "specs": 51,
+        "viewportLines": 80,
+        "viewMountMs": 205.28266600000006,
+        "source": "ensureSyntaxTree(8ms) + buildLivePreviewDecorations"
+      },
+      "key_p95_ms": {
+        "value": 5.782,
+        "p50": 1.318,
+        "count": 40,
+        "source": "EditorView.dispatch (real view, LP on)"
+      },
+      "save_ms": {
+        "summary": {
+          "count": 12,
+          "max": 17.263,
+          "mean": 15.807,
+          "min": 14.127,
+          "p50": 15.777,
+          "p95": 17.263
+        },
+        "source": "AtomicWriter::write (real temp file, release build)"
+      },
+      "fake_save_ms": {
+        "summary": {
+          "count": 12,
+          "min": 5.241,
+          "p50": 5.588,
+          "p95": 64.386,
+          "max": 64.386,
+          "mean": 13.072
+        },
+        "readTextMs": {
+          "count": 12,
+          "min": 0.382,
+          "p50": 0.391,
+          "p95": 4.207,
+          "max": 4.207,
+          "mean": 0.748
+        },
+        "source": "FakeIpc.documentWriteAtomic (encode + FNV hash + copy)"
+      },
+      "max_rss_mb": {
+        "value": 175.4,
+        "source": "ps -o rss= after opening the file in the real Tauri app"
+      },
+      "node_peak_rss_mb": {
+        "value": 262.5,
+        "source": "process.resourceUsage().maxRSS"
+      },
+      "manual_tauri": {
+        "openMs": 304.7,
+        "saveMs": 112.4,
+        "rssMb": 175.4,
+        "livePreview": true,
+        "runs": [
+          {
+            "openMs": 283.7,
+            "saveMs": 63.3,
+            "rssMb": 171.8
+          },
+          {
+            "openMs": 304.7,
+            "saveMs": 910.4,
+            "rssMb": 174.5,
+            "note": "Cmd+S 未抢在 800ms 自动保存前，测到的是自动保存上界"
+          },
+          {
+            "openMs": 346.9,
+            "saveMs": 35.8,
+            "rssMb": 175.4,
+            "note": "未捕获 dirty（焦点未进入编辑器），save 不计入中位数"
+          },
+          {
+            "openMs": 359.3,
+            "saveMs": 161.4,
+            "rssMb": 176.8
+          },
+          {
+            "openMs": 296.3,
+            "saveMs": 884.2,
+            "rssMb": 177,
+            "note": "Cmd+S 未抢在 800ms 自动保存前，测到的是自动保存上界"
+          }
+        ],
+        "notes": "1 MiB；手动保存中位数 112.4ms（63.3/161.4），两次落入 800ms 自动保存上界；open 中位数 304.7ms。"
+      }
+    },
+    {
+      "fixture": "large",
+      "bytes": 10485760,
+      "lines": 408423,
+      "sha256": "0accc1ac10228dff36a85bc7ffd2b35cf6ff21d2888c304ac4d70942bfbf5409",
+      "open_ms": {
+        "summary": {
+          "count": 4,
+          "min": 20.844,
+          "p50": 24.404,
+          "p95": 34.669,
+          "max": 34.669,
+          "mean": 26.355
+        },
+        "source": "EditorSession.create -> createEditorState (fake IPC payload)"
+      },
+      "ipc_copy_ms": {
+        "summary": {
+          "count": 4,
+          "min": 13.797,
+          "p50": 13.957,
+          "p95": 25.739,
+          "max": 25.739,
+          "mean": 17.837
+        },
+        "source": "JSON round-trip of FilePayload; proxy, not the Tauri transport"
+      },
+      "decorate_ms": {
+        "summary": {
+          "count": 5,
+          "min": 0.003,
+          "p50": 0.003,
+          "p95": 0.008,
+          "max": 0.008,
+          "mean": 0.005
+        },
+        "skipped": true,
+        "skipReason": "document exceeds PREVIEW_PARTIAL_MAX_UNITS",
+        "specs": 0,
+        "viewportLines": 80,
+        "viewMountMs": null,
+        "source": "ensureSyntaxTree(8ms) + buildLivePreviewDecorations"
+      },
+      "key_p95_ms": {
+        "value": 0.883,
+        "p50": 0.359,
+        "count": 20,
+        "source": "EditorState.update (LP off, no EditorView)"
+      },
+      "save_ms": {
+        "summary": {
+          "count": 5,
+          "max": 78.229,
+          "mean": 69.045,
+          "min": 65.204,
+          "p50": 66.694,
+          "p95": 78.229
+        },
+        "source": "AtomicWriter::write (real temp file, release build)"
+      },
+      "fake_save_ms": {
+        "summary": {
+          "count": 5,
+          "min": 67.243,
+          "p50": 72.978,
+          "p95": 83.894,
+          "max": 83.894,
+          "mean": 74.766
+        },
+        "readTextMs": {
+          "count": 5,
+          "min": 5.106,
+          "p50": 5.328,
+          "p95": 6.721,
+          "max": 6.721,
+          "mean": 5.822
+        },
+        "source": "FakeIpc.documentWriteAtomic (encode + FNV hash + copy)"
+      },
+      "max_rss_mb": {
+        "value": 250.1,
+        "source": "ps -o rss= after opening the file in the real Tauri app"
+      },
+      "node_peak_rss_mb": {
+        "value": 404.8,
+        "source": "process.resourceUsage().maxRSS"
+      },
+      "manual_tauri": {
+        "openMs": 853.2,
+        "saveMs": 449.1,
+        "rssMb": 250.1,
+        "livePreview": false,
+        "runs": [
+          {
+            "openMs": 1317.3,
+            "saveMs": 449.1,
+            "rssMb": 238.9,
+            "note": "应用冷启动后的首次打开"
+          },
+          {
+            "openMs": 799.7,
+            "saveMs": 412.3,
+            "rssMb": 259.7
+          },
+          {
+            "openMs": 853.2,
+            "saveMs": 500.2,
+            "rssMb": 250.1
+          }
+        ],
+        "notes": "10 MiB，状态栏显示“大文档 · 预览关闭/源码”；精确 10MiB 插入会被拒绝（保存失败），改为前向删除 1 字符后保存成功（10MiB-1）。"
+      }
+    },
+    {
+      "fixture": "xlarge",
+      "bytes": 16777216,
+      "lines": 650316,
+      "sha256": "d83b2dc4ef187a3e2859e4f3a28c2c790b241c3d1bfd596eecad6c685a0e4bcc",
+      "open_ms": {
+        "summary": {
+          "count": 3,
+          "min": 42.758,
+          "p50": 43.712,
+          "p95": 47.77,
+          "max": 47.77,
+          "mean": 44.746
+        },
+        "source": "EditorSession.create -> createEditorState (fake IPC payload)"
+      },
+      "ipc_copy_ms": {
+        "summary": {
+          "count": 3,
+          "min": 22.208,
+          "p50": 22.959,
+          "p95": 23.736,
+          "max": 23.736,
+          "mean": 22.968
+        },
+        "source": "JSON round-trip of FilePayload; proxy, not the Tauri transport"
+      },
+      "decorate_ms": {
+        "summary": {
+          "count": 3,
+          "min": 0.003,
+          "p50": 0.007,
+          "p95": 0.01,
+          "max": 0.01,
+          "mean": 0.007
+        },
+        "skipped": true,
+        "skipReason": "document exceeds PREVIEW_PARTIAL_MAX_UNITS",
+        "specs": 0,
+        "viewportLines": 80,
+        "viewMountMs": null,
+        "source": "ensureSyntaxTree(8ms) + buildLivePreviewDecorations"
+      },
+      "key_p95_ms": {
+        "value": 1.886,
+        "p50": 0.345,
+        "count": 12,
+        "source": "EditorState.update (LP off, no EditorView)"
+      },
+      "save_ms": {
+        "summary": {
+          "count": 3,
+          "max": 106.728,
+          "mean": 98.959,
+          "min": 92.033,
+          "p50": 98.117,
+          "p95": 106.728
+        },
+        "source": "AtomicWriter::write (real temp file, release build)"
+      },
+      "fake_save_ms": {
+        "summary": {
+          "count": 3,
+          "min": 109.68,
+          "p50": 111.511,
+          "p95": 262.93,
+          "max": 262.93,
+          "mean": 161.374
+        },
+        "readTextMs": {
+          "count": 3,
+          "min": 6.924,
+          "p50": 7.031,
+          "p95": 9.031,
+          "max": 9.031,
+          "mean": 7.662
+        },
+        "source": "FakeIpc.documentWriteAtomic (encode + FNV hash + copy)"
+      },
+      "max_rss_mb": {
+        "value": 403.9,
+        "source": "ps -o rss= after opening the file in the real Tauri app"
+      },
+      "node_peak_rss_mb": {
+        "value": 635.9,
+        "source": "process.resourceUsage().maxRSS"
+      },
+      "manual_tauri": {
+        "capturedAt": "2026-11-10T00:18:00+08:00",
+        "build": "debug",
+        "openMs": 1954.9,
+        "saveMs": 1853.8,
+        "rssMb": 403.9,
+        "livePreview": false,
+        "runs": [
+          {
+            "openMs": 1977.4,
+            "saveMs": 1831.1,
+            "rssMb": 403.9
+          },
+          {
+            "openMs": 1954.9,
+            "saveMs": 1889.9,
+            "rssMb": 399.9
+          },
+          {
+            "openMs": 1902.6,
+            "saveMs": 1853.8,
+            "rssMb": 429.9
+          }
+        ],
+        "notes": "16 MiB，状态栏显示“大文档 · 源码模式”；每次运行前重启 debug 应用，open 从原生 Open 按下到焦点窗口标题/状态栏/编辑器就绪，save 从前向删除 1 字符后的 Cmd+S 到“已同步”。debug build 的 open 中位数 1954.9ms 超过 1500ms 目标，作为开发构建上界保留；release 证据见 xlargeRelease。"
+      }
+    }
+  ],
+  "formatting": [
+    {
+      "shape": "markup-20k",
+      "lines": 20000,
+      "units": 428889,
+      "coldMs": 264.6041660000001,
+      "updateMs": 0.23662500000000364,
+      "summary": {
+        "count": 5,
+        "min": 104.782,
+        "p50": 110.018,
+        "p95": 115.616,
+        "max": 115.616,
+        "mean": 109.566
+      }
+    },
+    {
+      "shape": "pipes-10k",
+      "lines": 10000,
+      "units": 228889,
+      "coldMs": 440.77541599999995,
+      "updateMs": 0.062167000000044936,
+      "summary": {
+        "count": 5,
+        "min": 52.639,
+        "p50": 53.22,
+        "p95": 56.459,
+        "max": 56.459,
+        "mean": 53.906
+      }
+    },
+    {
+      "shape": "plain-20k",
+      "lines": 20000,
+      "units": 768889,
+      "coldMs": 132.31154200000003,
+      "updateMs": 0.16045899999994617,
+      "summary": {
+        "count": 5,
+        "min": 21.959,
+        "p50": 22.705,
+        "p95": 23.663,
+        "max": 23.663,
+        "mean": 22.871
+      }
+    },
+    {
+      "shape": "stress-plain-399k",
+      "lines": 399000,
+      "units": 4277889,
+      "coldMs": 1092.9804999999997,
+      "updateMs": 1.2464170000021113,
+      "summary": {
+        "count": 5,
+        "min": 560.595,
+        "p50": 569.921,
+        "p95": 589.365,
+        "max": 589.365,
+        "mean": 571.443
+      }
+    }
+  ],
+  "manualTauri": {
+    "capturedAt": "2026-10-26T18:34:00+08:00",
+    "method": "AX 标题+编辑器就绪轮询（open 上界）；编辑后等待“等待保存”再 Cmd+S，轮询“已同步”（save 上界）；ps -o rss= 记录打开后 RSS。每档 3 次，取中位数。",
+    "environment": "macOS 26 arm64 / Apple M3 Max；除 xlargeRelease 外均为 pnpm tauri dev（debug build）",
+    "fixtures": {
+      "small": {
+        "openMs": 328.3,
+        "saveMs": 23.4,
+        "rssMb": 171.1,
+        "livePreview": true,
+        "runs": [
+          {
+            "openMs": 343,
+            "saveMs": 19.7,
+            "rssMb": 171.7
+          },
+          {
+            "openMs": 323.4,
+            "saveMs": 23.4,
+            "rssMb": 171
+          },
+          {
+            "openMs": 328.3,
+            "saveMs": 44.2,
+            "rssMb": 171.1
+          }
+        ],
+        "notes": "10 KiB；保存后文件 +1 字节（插入 z），状态栏回到“已同步”。"
+      },
+      "medium": {
+        "openMs": 304.7,
+        "saveMs": 112.4,
+        "rssMb": 175.4,
+        "livePreview": true,
+        "runs": [
+          {
+            "openMs": 283.7,
+            "saveMs": 63.3,
+            "rssMb": 171.8
+          },
+          {
+            "openMs": 304.7,
+            "saveMs": 910.4,
+            "rssMb": 174.5,
+            "note": "Cmd+S 未抢在 800ms 自动保存前，测到的是自动保存上界"
+          },
+          {
+            "openMs": 346.9,
+            "saveMs": 35.8,
+            "rssMb": 175.4,
+            "note": "未捕获 dirty（焦点未进入编辑器），save 不计入中位数"
+          },
+          {
+            "openMs": 359.3,
+            "saveMs": 161.4,
+            "rssMb": 176.8
+          },
+          {
+            "openMs": 296.3,
+            "saveMs": 884.2,
+            "rssMb": 177,
+            "note": "Cmd+S 未抢在 800ms 自动保存前，测到的是自动保存上界"
+          }
+        ],
+        "notes": "1 MiB；手动保存中位数 112.4ms（63.3/161.4），两次落入 800ms 自动保存上界；open 中位数 304.7ms。"
+      },
+      "large": {
+        "openMs": 853.2,
+        "saveMs": 449.1,
+        "rssMb": 250.1,
+        "livePreview": false,
+        "runs": [
+          {
+            "openMs": 1317.3,
+            "saveMs": 449.1,
+            "rssMb": 238.9,
+            "note": "应用冷启动后的首次打开"
+          },
+          {
+            "openMs": 799.7,
+            "saveMs": 412.3,
+            "rssMb": 259.7
+          },
+          {
+            "openMs": 853.2,
+            "saveMs": 500.2,
+            "rssMb": 250.1
+          }
+        ],
+        "notes": "10 MiB，状态栏显示“大文档 · 预览关闭/源码”；精确 10MiB 插入会被拒绝（保存失败），改为前向删除 1 字符后保存成功（10MiB-1）。"
+      },
+      "xlarge": {
+        "capturedAt": "2026-11-10T00:18:00+08:00",
+        "build": "debug",
+        "openMs": 1954.9,
+        "saveMs": 1853.8,
+        "rssMb": 403.9,
+        "livePreview": false,
+        "runs": [
+          {
+            "openMs": 1977.4,
+            "saveMs": 1831.1,
+            "rssMb": 403.9
+          },
+          {
+            "openMs": 1954.9,
+            "saveMs": 1889.9,
+            "rssMb": 399.9
+          },
+          {
+            "openMs": 1902.6,
+            "saveMs": 1853.8,
+            "rssMb": 429.9
+          }
+        ],
+        "notes": "16 MiB，状态栏显示“大文档 · 源码模式”；每次运行前重启 debug 应用，open 从原生 Open 按下到焦点窗口标题/状态栏/编辑器就绪，save 从前向删除 1 字符后的 Cmd+S 到“已同步”。debug build 的 open 中位数 1954.9ms 超过 1500ms 目标，作为开发构建上界保留；release 证据见 xlargeRelease。"
+      },
+      "xlargeRelease": {
+        "capturedAt": "2026-11-10T00:36:00+08:00",
+        "build": "release",
+        "openMs": 615,
+        "saveMs": 205.2,
+        "rssMb": 352.5,
+        "livePreview": false,
+        "runs": [
+          {
+            "openMs": 615,
+            "saveMs": 205.2,
+            "rssMb": 334.3
+          },
+          {
+            "openMs": 641.4,
+            "saveMs": 205.2,
+            "rssMb": 352.5
+          },
+          {
+            "openMs": 595.7,
+            "saveMs": 222,
+            "rssMb": 362.9
+          }
+        ],
+        "notes": "16 MiB，release build（tauri build --release --no-bundle，独立 identifier com.wavexzore.qingmo.releasebench）；每次运行前重启 app；open 从原生 Open 按下到焦点窗口标题/状态栏/编辑器就绪，save 从前向删除 1 字符后的 Cmd+S 到“已同步”。open 中位数 615.0ms、RSS 352.5MB，均低于 C-021 目标（1500ms/1100MB）。"
+      }
+    }
+  }
+}

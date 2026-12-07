@@ -56,7 +56,7 @@ full 档上限自 v0.1.6 起由 200,000 提到 400,000（240 KB 的逐端点接�
 
 格式命令另有基线：`applyInlineFormat(state, "bold")` 全选 399k 文档（19 937 行）曾因逐 item `sort()` 退化到 15 226 ms，把排序提到循环外后为 28.9 ms；5 000 行全选 24 980 ms → 16.6 ms（另一个 `ensureSyntaxTree`/段的热点同批修掉）。
 
-R10 的 `bench/formatting.bench.ts` 按形状记录 `coldMs`（裸文本上首次全选，含解析）、`p50/p95`（树已覆盖全篇后的命令本身）与 `updateMs`（构造事务）。当前参考（Apple M3 Max / Node 26）：plain-20k 36 / 24 / 0.2 ms，markup-20k 248 / 105 / 0.2 ms，pipes-10k 437 / 49 / 0.1 ms。399k 行/4.28 MB 单段纯文本全选加粗冷/热约 1.1 s / 0.5 s（目标 100 ms 仍未达到），`readFormatState` 同文档约 0.3 s；20k 行 markup 形态约 210 ms。100 光标加粗由 34.2 s 降到 234 ms、读状态 52.2 s 降到 3 ms（两者均由多次解析改为共享一次）。
+最近一次完整运行见 `bench/results/2026-12-07.md`。R10 的 `bench/formatting.bench.ts` 按形状记录 `coldMs`（裸文本上首次全选，含解析）、`p50/p95`（树已覆盖全篇后的命令本身）与 `updateMs`（构造事务）。当前参考（Apple M3 Max / Node 26）：plain-20k 36 / 24 / 0.2 ms，markup-20k 248 / 105 / 0.2 ms，pipes-10k 437 / 49 / 0.1 ms。399k 行/4.28 MB 单段纯文本全选加粗冷/热约 1.1 s / 0.5 s（目标 100 ms 仍未达到），`readFormatState` 同文档约 0.3 s；20k 行 markup 形态约 210 ms。100 光标加粗由 34.2 s 降到 234 ms、读状态 52.2 s 降到 3 ms（两者均由多次解析改为共享一次）。
 
 ## 真实 Tauri 手动记录
 
