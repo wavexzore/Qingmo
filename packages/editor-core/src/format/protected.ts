@@ -69,7 +69,12 @@ function isListContinuation(doc: Text, lineNumber: number, indent: number): bool
     const prefix = parseLinePrefix(text);
     const previous = indentColumns(prefix.indent);
     if (previous >= indent) continue;
-    if (!prefix.list) return false;
+    // A top-level paragraph/heading ends the list; indented or quoted lines
+    // may be item continuations, so keep walking past them.
+    if (!prefix.list) {
+      if (previous === 0 && prefix.quote === "") return false;
+      continue;
+    }
     return previous + indentColumns(`${prefix.list.marker}${prefix.list.gap}`) <= indent;
   }
   return false;

@@ -330,6 +330,7 @@ describe("code blocks", () => {
       "1. item\n    ```js\n    code\n    ```\n",
       "- item\n\t```js\n\tcode\n\t```\n",
       "1. item\n\n    ```js\n    code\n    ```\n",
+      "1. item\n  cont\n    ```js\n    code\n    ```\n",
     ]) {
       const state = createEditorState({ doc });
       expect([...protectedLines(state, 1, state.doc.lines)].sort((a, b) => a - b)).not.toContain(1);
