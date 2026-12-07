@@ -197,6 +197,76 @@ describe("EditorContextSurface", () => {
     }
   });
 
+  it("does not reopen the menu when the pointer is inside a submenu", async () => {
+    const context = setup();
+    try {
+      vi.spyOn(context.editor, "posAtCoords").mockReturnValue(1);
+      fireEvent.mouseDown(context.editor.contentDOM, { button: 2, clientX: 40, clientY: 50 });
+      await screen.findByRole("menu", { name: "格式" });
+
+      const submenu = document.createElement("div");
+      submenu.dataset.qmSubmenu = "true";
+      document.body.append(submenu);
+      try {
+        const hit = vi.spyOn(context.editor, "posAtCoords").mockClear();
+        fireEvent.mouseDown(submenu, { button: 2, clientX: 10, clientY: 10 });
+        expect(hit).not.toHaveBeenCalled();
+        expect(screen.getByRole("menu", { name: "格式" })).toBeInTheDocument();
+      } finally {
+        submenu.remove();
+      }
+    } finally {
+      teardown(context);
+    }
+  });
+
+  it("closes the menu and focuses the next session on swap", async () => {
+    const first = setup();
+    const nextSession = EditorSession.createUntitled("draft-b");
+    const mount = document.createElement("div");
+    document.body.append(mount);
+    const nextView = new EditorView({ state: nextSession.editorState, parent: mount });
+    nextSession.attach(nextView);
+    try {
+      vi.spyOn(first.editor, "posAtCoords").mockReturnValue(1);
+      fireEvent.mouseDown(first.editor.contentDOM, { button: 2, clientX: 40, clientY: 50 });
+      await screen.findByRole("menu");
+
+      first.view.rerender(
+        <ToastProvider>
+          <EditorContextSurface session={nextSession}>
+            <div className="qm-minimap" data-testid="minimap" />
+            <div data-testid="editor-mount" />
+          </EditorContextSurface>
+        </ToastProvider>,
+      );
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+      expect(nextView.hasFocus).toBe(true);
+    } finally {
+      nextSession.detach(nextView);
+      nextView.destroy();
+      mount.remove();
+      nextSession.dispose();
+      teardown(first);
+    }
+  });
+
+  it("drops an open menu on a minimap right-click and keeps the native menu", async () => {
+    const context = setup();
+    try {
+      vi.spyOn(context.editor, "posAtCoords").mockReturnValue(1);
+      fireEvent.mouseDown(context.editor.contentDOM, { button: 2, clientX: 40, clientY: 50 });
+      await screen.findByRole("menu");
+
+      const minimap = screen.getByTestId("minimap");
+      fireEvent.mouseDown(minimap, { button: 2, clientX: 10, clientY: 10 });
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+      expect(fireEvent.contextMenu(minimap, { clientX: 10, clientY: 10 })).toBe(true);
+    } finally {
+      teardown(context);
+    }
+  });
+
   it("closes on an outside pointerdown", async () => {
     const context = setup();
     const { editor } = context;

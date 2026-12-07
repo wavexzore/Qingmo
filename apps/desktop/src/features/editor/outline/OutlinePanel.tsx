@@ -12,7 +12,11 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import { OUTLINE_PANEL_MAX_ENTRIES, OUTLINE_SAFETY_MAX_ENTRIES } from "@qingmo/editor-core";
+import {
+  OUTLINE_PANEL_MAX_ENTRIES,
+  OUTLINE_SAFETY_MAX_ENTRIES,
+  OUTLINE_SCAN_MAX_UNITS,
+} from "@qingmo/editor-core";
 import type { HeadingOutlineState } from "@qingmo/editor-core";
 
 import type { EditorSession } from "../EditorSession";
@@ -52,7 +56,7 @@ function OutlineMessage({ outline }: { outline: HeadingOutlineState }) {
     if (outline.limitReason === "size") {
       return (
         <p role="status" className="px-4 py-3 text-sm text-ink-muted">
-          {t("editor:outline.emptySize")}
+          {t("editor:outline.emptySize", { units: OUTLINE_SCAN_MAX_UNITS })}
         </p>
       );
     }

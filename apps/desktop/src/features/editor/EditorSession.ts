@@ -773,7 +773,7 @@ export class EditorSession {
     const state = this.currentState;
     const clamped = Math.max(0, Math.min(pos, state.doc.length));
     const inside = state.selection.ranges.some(
-      (range) => !range.empty && clamped >= range.from && clamped <= range.to,
+      (range) => !range.empty && clamped >= range.from && clamped < range.to,
     );
     if (inside) return;
     this.view?.dispatch(state.update({ selection: { anchor: clamped } }));

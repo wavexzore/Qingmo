@@ -192,3 +192,10 @@ describe("headingOutline", () => {
     }
   });
 });
+
+describe("outline limits", () => {
+  it("tracks the preview full tier so the two bounds cannot drift", async () => {
+    const limits = await import("../limits");
+    expect(limits.OUTLINE_SCAN_MAX_UNITS).toBe(limits.PREVIEW_FULL_MAX_UNITS);
+  });
+});

@@ -8,13 +8,13 @@ function imageFile(name = "shot.png", type = "image/png"): File {
   return new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], name, { type });
 }
 
-function mount(onImageFiles: (files: File[]) => Promise<string[]>) {
+function mount(onImageFiles: (files: File[]) => Promise<string[]>, readOnly = false) {
   const parent = document.createElement("div");
   document.body.append(parent);
   const view = new EditorView({
     state: EditorState.create({
       doc: "",
-      extensions: [attachments({ onImageFiles })],
+      extensions: [attachments({ onImageFiles }), EditorState.readOnly.of(readOnly)],
     }),
     parent,
   });
@@ -57,6 +57,21 @@ describe("attachments", () => {
       expect(harness.view.state.doc.toString()).toBe("![shot](assets/shot.png)");
     } finally {
       harness.destroy();
+    }
+  });
+
+  it("refuses image paste and drop on read-only before uploading", async () => {
+    for (const type of ["paste", "drop"] as const) {
+      const onImageFiles = vi.fn(async () => ["![shot](assets/shot.png)"]);
+      const harness = mount(onImageFiles, true);
+      try {
+        dispatch(harness.view, type, { files: [imageFile()] });
+        await settle();
+        expect(onImageFiles, type).not.toHaveBeenCalled();
+        expect(harness.view.state.doc.toString()).toBe("");
+      } finally {
+        harness.destroy();
+      }
     }
   });
 

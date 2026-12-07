@@ -41,6 +41,11 @@ export function previewTierFor(units: number): PreviewTier {
   return "source";
 }
 
+/**
+ * Click/hover detection has to feel instant, so the menu probe gets a tight
+ * budget; explicit format commands may parse a whole 399k document and use
+ * 250 ms per round instead.
+ */
 export const SYNTAX_TREE_BUDGET_MS = 8;
 export const MAX_LINE_UNITS = 10_000;
 

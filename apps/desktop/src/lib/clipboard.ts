@@ -1,3 +1,7 @@
+import type { TextFormat } from "@qingmo/shared";
+
+import { writeClipboardText } from "@qingmo/editor-core";
+
 import type { IpcPort } from "./ipc/port";
 
 /**
@@ -12,21 +16,17 @@ export function textBytes(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
-function textareaCopy(text: string): boolean {
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.readOnly = true;
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.append(area);
-    area.select();
-    const copied = document.execCommand("copy");
-    area.remove();
-    return copied;
-  } catch {
-    return false;
+/**
+ * Bytes the save path will actually produce. Unlike `textBytes` this honours
+ * the document encoding: UTF-16 is two bytes per unit, a BOM adds its own
+ * bytes, and CRLF adds one `\r` per line break. UTF-8 is the writer default.
+ */
+export function encodedBytes(text: string, format: TextFormat): number {
+  const lineBreaks = format.eol === "crlf" ? (text.match(/\n/g)?.length ?? 0) : 0;
+  if (format.encoding !== "utf8") {
+    return text.length * 2 + (format.hasBom ? 2 : 0) + lineBreaks * 2;
   }
+  return textBytes(text) + lineBreaks + (format.hasBom ? 3 : 0);
 }
 
 /**
@@ -37,26 +37,12 @@ function textareaCopy(text: string): boolean {
  *
  * `ipc` is optional because the About window has no IPC port.
  */
-export async function writeClipboard(
+export function writeClipboard(
   text: string,
   ipc?: Pick<IpcPort, "clipboardWriteText">,
 ): Promise<boolean> {
-  if (ipc) {
-    try {
-      await ipc.clipboardWriteText(text);
-      return true;
-    } catch {
-      // Fall through to the web APIs.
-    }
-  }
-  const clip = navigator.clipboard;
-  if (clip?.writeText) {
-    try {
-      await clip.writeText(text);
-      return true;
-    } catch {
-      // Fall through to the textarea shim.
-    }
-  }
-  return textareaCopy(text);
+  return writeClipboardText(
+    text,
+    ipc ? { writeClipboardText: (value) => ipc.clipboardWriteText(value) } : undefined,
+  );
 }

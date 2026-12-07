@@ -70,6 +70,12 @@ describe("applyInlineFormat wrapping", () => {
     expect(run("**a**", { anchor: 0, head: 5 }, "italic")?.text).toBe("***a***");
   });
 
+  it("unwraps the inner mark of a doubly marked selection", () => {
+    expect(run("***x***", { anchor: 0, head: 7 }, "bold")?.text).toBe("*x*");
+    expect(run("***x***", { anchor: 2, head: 7 }, "bold")?.text).toBe("*x*");
+    expect(run("***x***", { anchor: 0, head: 7 }, "italic")?.text).toBe("**x**");
+  });
+
   it("re-wraps a half-covered closing marker instead of escaping it", () => {
     expect(run("**bold** plain", { anchor: 6, head: 14 }, "bold")?.text).toBe("**bold plain**");
   });
@@ -119,10 +125,20 @@ describe("applyInlineFormat wrapping", () => {
   });
 
   it("moves an empty caret out of a heading or list prefix", () => {
-    expect(run("# title", { anchor: 0, head: 0 }, "bold")?.text).toBe("# **title**");
-    expect(run("# title", { anchor: 1, head: 1 }, "bold")?.text).toBe("# **title**");
-    expect(run("- item", { anchor: 0, head: 0 }, "bold")?.text).toBe("- **item**");
-    expect(run("- item", { anchor: 1, head: 1 }, "bold")?.text).toBe("- **item**");
+    for (const [doc, expected] of [
+      ["# title", "# **title**"],
+      ["- item", "- **item**"],
+    ] as const) {
+      for (const caret of [0, 1]) {
+        // The caret must also land inside the new markers, or the next key
+        // would type in front of the prefix and break the block.
+        expect(run(doc, { anchor: caret, head: caret }, "bold")).toEqual({
+          text: expected,
+          from: 4,
+          to: 4,
+        });
+      }
+    }
   });
 
   it("jumps over a marker run under an empty caret", () => {
@@ -133,6 +149,23 @@ describe("applyInlineFormat wrapping", () => {
       from: 2,
       to: 2,
     });
+  });
+
+  it("keeps every caret inside the result when it sits in a closing run", () => {
+    for (const [doc, format] of [
+      ["**x**", "bold"],
+      ["***x***", "bold"],
+      ["~~x~~", "strike"],
+      ["==x==", "highlight"],
+      ["`x`", "inlineCode"],
+    ] as const) {
+      for (let caret = 0; caret <= doc.length; caret += 1) {
+        const result = run(doc, { anchor: caret, head: caret }, format);
+        expect(result).not.toBeNull();
+        expect(result!.from).toBe(result!.to);
+        expect(result!.to).toBeLessThanOrEqual(result!.text.length);
+      }
+    }
   });
 
   it("inserts empty markers and centers the caret when no word exists", () => {
@@ -216,6 +249,31 @@ describe("applyInlineUnwrapAll", () => {
   });
 });
 
+describe("large documents", () => {
+  it("clears marks across a 300k document that is not fully parsed yet", () => {
+    const text = "## **b** and `c`\n\n".repeat(16_667);
+    expect(text.length).toBeGreaterThan(300_000);
+    const state = createEditorState({ doc: text });
+    const spec = applyInlineUnwrapAll(
+      state.update({ selection: EditorSelection.single(0, text.length) }).state,
+    );
+    expect(spec).not.toBeNull();
+    const out = state.update(spec!).state.doc.toString();
+    expect(out).not.toContain("**");
+    expect(out).not.toContain("`");
+    expect(out.length).toBeLessThan(text.length);
+  }, 30_000);
+  it("does not stop at the first parse deadline on a 4M document", () => {
+    const text = "## **b** and `c`\n\n".repeat(130_000).slice(0, 4_000_000);
+    const state = createEditorState({ doc: text });
+    const spec = applyInlineUnwrapAll(
+      state.update({ selection: EditorSelection.single(0, text.length) }).state,
+    );
+    expect(spec).not.toBeNull();
+    expect(state.update(spec!).state.doc.toString()).not.toContain("**");
+  }, 120_000);
+});
+
 describe("applyLink", () => {
   it("wraps the selection and selects the url placeholder", () => {
     expect(link("text", 0, 4)).toEqual({
@@ -238,9 +296,52 @@ describe("applyLink", () => {
     });
   });
 
-  it("folds newlines and unescapes brackets in labels", () => {
+  it("folds newlines and escapes brackets in labels", () => {
     expect(link("a\nb", 0, 3)?.text).toBe("[a b](url)");
-    expect(link("\\[x\\]", 0, 5)?.text).toBe("[[x]](url)");
+    expect(link("\\[x\\]", 0, 5)?.text).toBe("[\\[x\\]](url)");
+  });
+
+  it("keeps block prefixes outside the label", () => {
+    expect(link("# title", 0, 0)?.text).toBe("# [](url)title");
+    expect(link("# title", 0, 7)?.text).toBe("# [title](url)");
+    expect(link("- item", 0, 6)?.text).toBe("- [item](url)");
+    expect(link("> quote", 0, 7)?.text).toBe("> [quote](url)");
+  });
+
+  it("strips every fully covered block prefix when folding lines", () => {
+    expect(link("- a\n- b", 0, 7)?.text).toBe("- [a b](url)");
+    expect(link("- [ ] a\n- [ ] b", 0, 15)?.text).toBe("- [ ] [a b](url)");
+    expect(link("# a\n\nb", 0, 6)?.text).toBe("# [a b](url)");
+  });
+
+  it("separates a link from a bare block prefix", () => {
+    for (const [doc, expected] of [
+      ["#", "# [](url)"],
+      ["-", "- [](url)"],
+      ["1.", "1. [](url)"],
+      [">", "> [](url)"],
+      ["- [ ]", "- [ ] [](url)"],
+    ] as const) {
+      expect(link(doc, 0, doc.length)?.text).toBe(expected);
+      expect(link(doc, doc.length, doc.length)?.text).toBe(expected);
+    }
+  });
+
+  it("keeps a Setext underline outside the label", () => {
+    expect(link("Title\n====", 0, 11)?.text).toBe("[Title](url)\n====");
+    expect(link("Title\n====", 8, 8)?.text).toBe("Title [](url)\n====");
+    expect(link("Title\n====", 0, 8)?.text).toBe("[Title](url)\n====");
+  });
+
+  it("keeps punctuation escapes instead of doubling the backslash", () => {
+    expect(link("a\\*b", 0, 4)?.text).toBe("[a\\*b](url)");
+    expect(link("a \\`x  y\\` b", 0, 12)?.text).toBe("[a \\`x  y\\` b](url)");
+  });
+
+  it("handles a trailing or escaped backslash in the label", () => {
+    expect(link("a\\", 0, 2)?.text).toBe("[a\\\\](url)");
+    expect(link("x\\[", 0, 3)?.text).toBe("[x\\[](url)");
+    expect(link("x\\]", 0, 3)?.text).toBe("[x\\]](url)");
   });
 
   it("escapes unbalanced brackets in labels", () => {

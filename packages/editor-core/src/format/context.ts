@@ -13,7 +13,8 @@ import { mermaidBlockPreview } from "../live-preview/mermaid-blocks";
 import { tableBlockPreview } from "../live-preview/table-blocks";
 import { tocPreview } from "../live-preview/toc";
 
-import { detectSetext, parseLinePrefix, type ParsedLinePrefix } from "./prefix";
+import { parseLinePrefix } from "./prefix";
+import { formatLine, selectedLineNumbers, setextUnderlines, withUnderlinedHeading } from "./lines";
 
 export type FormatRegion =
   | "prose"
@@ -236,8 +237,12 @@ export function detectFormatContext(
 
   // Cold parses get one frame-slice; if the tree does not reach the cursor in
   // time, the partial tree still resolves and unresolvable text stays prose.
-  ensureSyntaxTree(state, clamped, SYNTAX_TREE_BUDGET_MS);
-  const tree = syntaxTree(state);
+  // Keep the tree returned by the parser: the state field still holds the
+  // pre-parse tree until the next transaction.
+  let tree = ensureSyntaxTree(state, clamped, SYNTAX_TREE_BUDGET_MS) ?? syntaxTree(state);
+  // A cold parse can stop short of the caret; one longer retry beats resolving
+  // against a prefix thousands of characters away.
+  if (tree.length < clamped) tree = ensureSyntaxTree(state, clamped, 48) ?? tree;
   let link: FormatLink | null = null;
   for (let node: SyntaxNode | null = tree.resolveInner(clamped, assoc); node; node = node.parent) {
     switch (node.name) {
@@ -270,14 +275,10 @@ const INLINE_NAMES: ReadonlyMap<string, InlineFormat> = new Map(
   Object.entries(INLINE_NODE_NAMES).map(([format, name]) => [name, format as InlineFormat]),
 );
 
-function inlineMarksAt(state: EditorState, pos: number): Set<InlineFormat> {
-  ensureSyntaxTree(state, pos, SYNTAX_TREE_BUDGET_MS);
+function inlineMarksAt(state: EditorState, pos: number, assoc: 1 | -1 = 1): Set<InlineFormat> {
+  const tree = ensureSyntaxTree(state, pos, SYNTAX_TREE_BUDGET_MS) ?? syntaxTree(state);
   const found = new Set<InlineFormat>();
-  for (
-    let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1);
-    node;
-    node = node.parent
-  ) {
+  for (let node: SyntaxNode | null = tree.resolveInner(pos, assoc); node; node = node.parent) {
     const format = INLINE_NAMES.get(node.name);
     if (format) found.add(format);
   }
@@ -290,30 +291,13 @@ function mergeValue<T>(values: readonly T[], fallback: T): T | "mixed" {
   return values.every((value) => value === first) ? first : "mixed";
 }
 
-function lineNumbers(state: EditorState, from: number, to: number): number[] {
-  const first = state.doc.lineAt(from).number;
-  let last = state.doc.lineAt(to).number;
-  // A selection ending exactly at the start of the next line does not cover
-  // it; block formatting uses the same rule for its ranges.
-  if (from !== to && last > first && state.doc.line(last).from === to) last -= 1;
-  const numbers: number[] = [];
-  for (let number = first; number <= last; number += 1) numbers.push(number);
-  return numbers;
-}
-
-function prefixFor(state: EditorState, number: number): { prefix: ParsedLinePrefix; text: string } {
-  const line = state.doc.line(number);
-  const prefix = parseLinePrefix(line.text);
-  return { prefix, text: line.text.slice(prefix.end) };
-}
-
 /**
  * Snapshot of the formatting state for the current selection. Values merge to
  * `mixed` across selections/lines; nothing is written back.
  */
 export function readFormatState(state: EditorState): FormatState {
   const ranges = state.selection.ranges;
-  const inlineValues: Record<InlineFormat, "on"[]> = {
+  const inlineValues: Record<InlineFormat, ("on" | "off" | "mixed")[]> = {
     bold: [],
     italic: [],
     strike: [],
@@ -335,42 +319,55 @@ export function readFormatState(state: EditorState): FormatState {
     link ??= context.link;
     if (range === main) mainLink = context.link;
     inCodeBlock &&= context.region === "codeBlock";
-    const mark = inlineMarksAt(state, head);
-    for (const format of mark) inlineValues[format].push("on");
-
-    const numbers = lineNumbers(state, range.from, range.to);
-    const entries = numbers.map((number) => {
-      const line = state.doc.line(number);
-      const { prefix, text } = prefixFor(state, number);
-      return {
-        number,
-        line,
-        prefix,
-        setext: detectSetext(state.doc, number, text, prefix.heading !== null),
-      };
-    });
-    const underlines = new Set<number>();
-    for (let index = 1; index < entries.length; index += 1) {
-      const previous = entries[index - 1];
-      const entry = entries[index];
-      if (previous?.setext && entry?.number === previous.number + 1) {
-        underlines.add(entry.number);
-      }
+    // Probe both ends of a selection: a mark covering only one end is mixed.
+    // An empty caret keeps the single head probe.
+    let startMark: Set<InlineFormat>;
+    let endMark: Set<InlineFormat>;
+    if (range.empty) {
+      startMark = inlineMarksAt(state, head);
+      endMark = startMark;
+    } else {
+      const firstLine = state.doc.lineAt(range.from);
+      const prefixEnd = firstLine.from + parseLinePrefix(firstLine.text).end;
+      const start = Math.min(range.to, Math.max(range.from, prefixEnd) + 1);
+      const end = Math.max(range.from, range.to - 1);
+      startMark = inlineMarksAt(state, start, 1);
+      endMark = end === start ? startMark : inlineMarksAt(state, end, -1);
+    }
+    for (const format of INLINE_NAMES.values()) {
+      const startOn = startMark.has(format);
+      const endOn = endMark.has(format);
+      inlineValues[format].push(startOn && endOn ? "on" : startOn || endOn ? "mixed" : "off");
     }
 
-    for (const { number, line, prefix, setext } of entries) {
+    // A caret on a Setext underline refers to the heading above it; the shared
+    // projection keeps this identical to the block commands.
+    const entries = withUnderlinedHeading(
+      state,
+      selectedLineNumbers(state, range.from, range.to).map((number) => formatLine(state, number)),
+    );
+    const underlines = setextUnderlines(entries);
+
+    for (let index = 0; index < entries.length; index += 1) {
+      const { number, prefix, content, setext } = entries[index]!;
+      const line = state.doc.line(number);
+      // Blank lines carry no block state (but a quoted blank line still is
+      // quoted), and making them look like heading 0 flipped the H2 toggle.
       if (!underlines.has(number)) {
-        headings.push(prefix.heading?.level ?? setext?.level ?? 0);
-        lists.push((prefix.list?.kind ?? "none") as "none" | "ul" | "ol" | "task");
-        quotes.push(prefix.quote.length > 0);
+        // Blank lines carry no heading/list state, but a quoted blank line is
+        // still quoted; only the quote merge sees it.
+        if (content.trim() !== "") {
+          headings.push(prefix.heading?.level ?? setext ?? 0);
+          lists.push((prefix.list?.kind ?? "none") as "none" | "ul" | "ol" | "task");
+        }
+        if (content.trim() !== "" || prefix.quote.length > 0) quotes.push(prefix.quote.length > 0);
       }
 
       if (range.empty) {
         inlineAvailable = true;
       } else if (!inlineAvailable) {
-        const from =
-          number === numbers[0] ? Math.max(range.from, line.from + prefix.end) : line.from;
-        const to = number === numbers[numbers.length - 1] ? Math.min(range.to, line.to) : line.to;
+        const from = index === 0 ? Math.max(range.from, line.from + prefix.end) : line.from;
+        const to = index === entries.length - 1 ? Math.min(range.to, line.to) : line.to;
         if (state.doc.sliceString(Math.max(line.from, from), Math.min(line.to, to)).trim() !== "") {
           inlineAvailable = true;
         }

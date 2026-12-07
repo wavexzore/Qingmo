@@ -1,6 +1,8 @@
+import { EditorSelection } from "@codemirror/state";
 import {
   applyClearFormat,
   applyFormatCommand,
+  INLINE_FORMATS,
   detectFormatContext,
   isOpenableHref,
   openExternalLink,
@@ -11,7 +13,9 @@ import {
 } from "@qingmo/editor-core";
 
 import type { CommandDefinition, CommandMenuMetadata } from "../../commands/CommandRegistry";
-import { MAX_DOCUMENT_BYTES, textBytes, writeClipboard } from "../../../lib/clipboard";
+import type { TextFormat } from "@qingmo/shared";
+
+import { encodedBytes, MAX_DOCUMENT_BYTES, writeClipboard } from "../../../lib/clipboard";
 import type { IpcPort } from "../../../lib/ipc/port";
 import { openContextMenuAtCaret } from "../contextMenuHandle";
 import type { EditorSession } from "../EditorSession";
@@ -44,16 +48,6 @@ export const MENU_ACTIONS: Readonly<Record<string, CommandMenuMetadata>> = {
   "editor.openLink": { section: "insert", order: 1 },
   "editor.copyLink": { section: "insert", order: 2 },
   "format.link": { section: "insert", order: 3 },
-};
-
-const INLINE: readonly InlineFormat[] = ["bold", "italic", "strike", "inlineCode", "highlight"];
-
-const INLINE_TITLES: Readonly<Record<InlineFormat, string>> = {
-  bold: "commands:format.bold",
-  italic: "commands:format.italic",
-  strike: "commands:format.strike",
-  inlineCode: "commands:format.inlineCode",
-  highlight: "commands:format.highlight",
 };
 
 const INLINE_KEYS: Readonly<Record<InlineFormat, string>> = {
@@ -103,6 +97,11 @@ let regionCache: {
   region: FormatRegion;
 } | null = null;
 
+/** Drops the retained state when the owning command table goes away. */
+export function clearRegionCache(): void {
+  regionCache = null;
+}
+
 function regionAt(session: EditorSession): FormatRegion | null {
   const view = session.attachedView;
   if (!view) return null;
@@ -118,7 +117,11 @@ function regionAt(session: EditorSession): FormatRegion | null {
 }
 
 function editableRegion(session: EditorSession, readOnly: boolean): FormatRegion | null {
-  return readOnly ? null : regionAt(session);
+  // Read-only has two sources: the snapshot flag and the live state facet.
+  // `edit` guards both, so a command that only trusts the snapshot would look
+  // enabled and then silently do nothing after a read-only reload.
+  if (readOnly || session.attachedView?.state.readOnly === true) return null;
+  return regionAt(session);
 }
 
 function inEditableRegion(session: EditorSession, readOnly: boolean): boolean {
@@ -170,18 +173,20 @@ export function buildFormatCommands({
   t,
 }: FormatCommandDeps): CommandDefinition[] {
   const hasView = (): boolean => session.attachedView !== null;
-  const readOnly = (): boolean => session.getSnapshot().readOnly;
+  // Both sources: a read-only reload can set the facet before the snapshot.
+  const locked = (): boolean =>
+    session.getSnapshot().readOnly || session.attachedView?.state.readOnly === true;
   const commands: CommandDefinition[] = [];
 
-  for (const format of INLINE) {
+  for (const format of INLINE_FORMATS) {
     commands.push({
       id: `format.${format}`,
-      titleKey: INLINE_TITLES[format],
+      titleKey: `commands:format.${format}`,
       category: "commands:category.format",
       keybinding: INLINE_KEYS[format],
-      when: () => inEditableRegion(session, readOnly()),
+      when: () => inEditableRegion(session, locked()),
       menu: MENU_ACTIONS[`format.${format}`],
-      toolbar: { group: "inline", order: INLINE.indexOf(format) + 1 },
+      toolbar: { group: "inline", order: INLINE_FORMATS.indexOf(format) + 1 },
       run: () => {
         session.edit((state) => applyFormatCommand(state, format));
       },
@@ -192,7 +197,7 @@ export function buildFormatCommands({
     id: "format.clear",
     titleKey: "commands:format.clear",
     category: "commands:category.format",
-    when: () => inEditableRegion(session, readOnly()),
+    when: () => inEditableRegion(session, locked()),
     menu: MENU_ACTIONS["format.clear"],
     toolbar: { group: "clear", order: 1 },
     run: () => {
@@ -207,7 +212,7 @@ export function buildFormatCommands({
       category: "commands:category.format",
       ...(command.key ? { keybinding: command.key } : {}),
       when: () => {
-        const region = editableRegion(session, readOnly());
+        const region = editableRegion(session, locked());
         // Removing a fence is only reachable from inside it, where the region
         // gate for every other block command says no.
         return (
@@ -225,10 +230,10 @@ export function buildFormatCommands({
 
   commands.push({
     id: "format.link",
-    titleKey: "editor:contextMenu.editLink",
+    titleKey: "commands:format.link",
     category: "commands:category.format",
     keybinding: "Mod+Alt+K",
-    when: () => inEditableRegion(session, readOnly()),
+    when: () => inEditableRegion(session, locked()),
     menu: MENU_ACTIONS["format.link"],
     toolbar: { group: "link", order: 1 },
     run: () => {
@@ -272,9 +277,10 @@ export function buildFormatCommands({
       if (!view) return;
       const link = readFormatState(view.state).link;
       if (!link) return;
-      if (!(await writeClipboard(link.href, ipc))) {
-        pushToast(t("editor:contextMenu.clipboardError"));
-      }
+      const copied = await writeClipboard(link.href, ipc);
+      // The textarea fallback focuses itself and is then removed.
+      view.focus();
+      if (!copied) pushToast(t("editor:contextMenu.clipboardError"));
     },
   });
 
@@ -287,9 +293,9 @@ export function buildFormatCommands({
     run: async () => {
       const view = session.attachedView;
       if (!view) return;
-      if (!(await writeClipboard(selectedText(view.state), ipc))) {
-        pushToast(t("editor:contextMenu.clipboardError"));
-      }
+      const copied = await writeClipboard(selectedText(view.state), ipc);
+      view.focus();
+      if (!copied) pushToast(t("editor:contextMenu.clipboardError"));
     },
   });
 
@@ -297,18 +303,30 @@ export function buildFormatCommands({
     id: "clipboard.cut",
     titleKey: "commands:clipboard.cut",
     category: "commands:category.clipboard",
-    when: () => hasView() && !readOnly(),
+    when: () => hasView() && !locked(),
     menu: MENU_ACTIONS["clipboard.cut"],
     run: async () => {
       const view = session.attachedView;
       if (!view) return;
-      const text = selectedText(view.state);
-      if (!(await writeClipboard(text, ipc))) {
+      const before = view.state;
+      let text = selectedText(before);
+      const copied = await writeClipboard(text, ipc);
+      view.focus();
+      if (!copied) {
         pushToast(t("editor:contextMenu.clipboardError"));
         return;
       }
-      // Build the deletion from the live state: the clipboard await is a
-      // window in which the document can change.
+      // The document or selection may change while the clipboard resolves;
+      // the clipboard must describe exactly what is about to be deleted.
+      if (!view.state.doc.eq(before.doc) || !view.state.selection.eq(before.selection)) {
+        text = selectedText(view.state);
+        if (text === "") return;
+        if (!(await writeClipboard(text, ipc))) {
+          pushToast(t("editor:contextMenu.clipboardError"));
+          return;
+        }
+        view.focus();
+      }
       const applied = session.edit((state) => ({
         changes: deleteRanges(state).map((range) => ({ ...range, insert: "" })),
         userEvent: "input.cut",
@@ -321,16 +339,11 @@ export function buildFormatCommands({
     id: "clipboard.paste",
     titleKey: "commands:clipboard.paste",
     category: "commands:category.clipboard",
-    when: () => hasView() && !readOnly(),
+    when: () => hasView() && !locked(),
     menu: MENU_ACTIONS["clipboard.paste"],
     run: async () => {
       const view = session.attachedView;
       if (!view) return;
-      const baseDoc = view.state.doc;
-      const ranges = view.state.selection.ranges.map((range) => ({
-        from: range.from,
-        to: range.to,
-      }));
       let text: string;
       try {
         text = await ipc.clipboardReadText();
@@ -344,27 +357,43 @@ export function buildFormatCommands({
         pushToast(t("editor:contextMenu.clipboardEmpty"));
         return;
       }
-      if (textBytes(text) > MAX_DOCUMENT_BYTES) {
-        // Save and Save As both reject oversized documents; warn before the
-        // paste makes the file permanently unsaveable.
+      // Read the live state after the await: the selection may have moved
+      // while the clipboard was resolving.
+      const live = view.state;
+      const format: TextFormat = session.getSnapshot().format;
+      const ranges = live.selection.ranges.map((range) => ({
+        from: range.from,
+        to: range.to,
+      }));
+      const replacedUnits = ranges.reduce((total, range) => total + (range.to - range.from), 0);
+      // Save and Save As reject by encoded bytes, so the estimate has to use
+      // the document encoding, not UTF-8. The replaced selection frees its own
+      // bytes. 6 bytes per UTF-16 unit (UTF-16 + CRLF) bounds small documents
+      // without encoding the whole text on every paste.
+      const replacedBytes = ranges.reduce(
+        (total, range) => total + encodedBytes(live.doc.sliceString(range.from, range.to), format),
+        0,
+      );
+      const finalUnits = live.doc.length - replacedUnits + text.length;
+      const finalBytes =
+        finalUnits * 6 <= MAX_DOCUMENT_BYTES
+          ? finalUnits
+          : encodedBytes(live.doc.toString(), format) - replacedBytes + encodedBytes(text, format);
+      if (finalBytes > MAX_DOCUMENT_BYTES) {
         pushToast(t("errors:FILE_TOO_LARGE"));
         return;
       }
-      session.edit((state) => {
-        const targets = state.doc.eq(baseDoc)
-          ? ranges
-          : state.selection.ranges.map((range) => ({ from: range.from, to: range.to }));
-        let last = 0;
-        const changes = targets.map((range) => {
-          last = range.from + text.length;
-          return { ...range, insert: text };
-        });
-        return {
-          changes,
-          selection: { anchor: last },
-          userEvent: "input.paste",
-        };
-      });
+      // `changeByRange` uses the live selection (so a document/selection change
+      // during the await is honoured) and maps earlier inserts for later
+      // cursors; a hand-built change array would place them on the old document.
+      const applied = session.edit((state) => ({
+        ...state.changeByRange((range) => ({
+          changes: { from: range.from, to: range.to, insert: text },
+          range: EditorSelection.cursor(range.from + text.length),
+        })),
+        userEvent: "input.paste",
+      }));
+      if (!applied) pushToast(t("editor:contextMenu.clipboardError"));
     },
   });
 

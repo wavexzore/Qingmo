@@ -7,7 +7,7 @@
       "notes": {
         "zh-CN": [
           "编辑器右键菜单与选区悬浮栏上线：加粗、斜体、删除线、高亮、行内代码、链接、标题层级、引用、列表、任务项等格式可就地操作，菜单同时接管工作区文件的右键。",
-          "27 条格式命令统一进命令注册表，可用快捷键与命令面板触发，工作区侧栏切换让位为 Mod+\\；只读文档、表格与代码块等特殊块、以及 ⇧右键仍保留系统原生菜单。",
+          "27 条格式命令统一进命令注册表，可用快捷键与命令面板触发，工作区侧栏切换让位为 Mod+\\；只读文档可打开菜单但写项禁用，表格、代码块等特殊块与 ⇧右键仍保留系统原生菜单。",
           "悬浮栏 140ms 防抖且不抢选区焦点，贴近窗口边缘会自动翻转与夹取；复制与剪切改走系统剪贴板插件。",
           "输入法组合期间的操作排队执行，只读模式双重守卫，所有格式编辑走单一事务出口，撤销栈按格式操作隔离。",
           "大文档预览放宽：块级组件（表格、代码块、图片等）恢复渲染的上限由 200k 提升到 400k UTF-16 单元，逐端点生成的接口文档不再整体退化成 Markdown 源码。",
@@ -15,7 +15,7 @@
         ],
         "en-US": [
           "The editor gained a format context menu and a selection toolbar: bold, italic, strikethrough, highlight, inline code, links, heading levels, quotes, lists and task items are one click away, and the same menu now serves workspace file actions.",
-          "All 27 format commands are registered in the command registry, so they work from keybindings and the command palette, and the workspace sidebar toggle moved to Mod+\\; read-only documents, special blocks such as tables and code fences, and Shift+right-click keep the native menu.",
+          "All 27 format commands are registered in the command registry, so they work from keybindings and the command palette, and the workspace sidebar toggle moved to Mod+\\; read-only documents open the menu with the write items disabled, while special blocks such as tables and code fences and Shift+right-click keep the native menu.",
           "The selection toolbar debounces for 140ms, never steals the selection focus, and flips or clamps itself at window edges; copy and cut now go through the system clipboard plugin.",
           "Edits queue while an IME composition is active, read-only mode is guarded twice, every format edit goes through a single transaction exit, and the undo stack is isolated per format action.",
           "Large-document preview was widened: the cap for rendering block widgets (tables, code fences, images) moved from 200k to 400k UTF-16 units, so generated per-endpoint API references no longer collapse into raw Markdown.",

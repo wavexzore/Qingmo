@@ -18,7 +18,7 @@ export interface ParsedLinePrefix extends LinePrefix {
 
 const PREFIX = new RegExp(
   "^(?<indent>[ \\t]*)(?<quote>(?:>[ \\t]?)*)" +
-    "(?:(?:(?<ul>[-*+])(?<ulGap>[ \\t]+)|(?<ol>\\d{1,9}[.)])(?<olGap>[ \\t]+))" +
+    "(?:(?:(?<ul>[-*+])(?<ulGap>[ \\t]+|$)|(?<ol>\\d{1,9}[.)])(?<olGap>[ \\t]+|$))" +
     "(?:(?<task>\\[[ xX]\\])(?<taskGap>[ \\t]+|$))?)?" +
     "(?:(?<hash>#{1,6})(?<hashGap>[ \\t]+|$))?",
 );

@@ -602,6 +602,13 @@ describe("EditorSession", () => {
     expect(detached.getSnapshot().selection).toEqual({ anchor: 2, head: 2 });
   });
 
+  it("insertDocumentText refuses a read-only session", () => {
+    const session = EditorSession.create(payload({ readOnly: true }));
+    session.insertDocumentText("# changed\n");
+    expect(session.readText()).toBe("# Hello\n\nbody\n");
+    expect(session.getSnapshot().dirty).toBe(false);
+  });
+
   it("inserts generated text in one undoable transaction and marks the draft dirty", () => {
     const session = EditorSession.createUntitled("未命名");
     const parent = document.createElement("div");
@@ -704,6 +711,10 @@ describe("EditorSession", () => {
       view.dispatch({ selection: { anchor: 1, head: 4 } });
       session.selectForContextMenu(2);
       expect(view.state.selection.main).toMatchObject({ from: 1, to: 4 });
+
+      // The selection is half-open: its end boundary is outside.
+      session.selectForContextMenu(4);
+      expect(view.state.selection.main).toMatchObject({ from: 4, to: 4 });
 
       session.selectForContextMenu(5);
       expect(view.state.selection.main).toMatchObject({ from: 5, to: 5 });

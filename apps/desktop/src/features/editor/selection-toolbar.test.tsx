@@ -330,7 +330,7 @@ describe("selection toolbar interactions", () => {
     try {
       select(context.view, 0, 5);
       drag();
-      const first = screen.getByRole("button", { name: /编辑链接/ });
+      const first = screen.getByRole("button", { name: /^链接$/ });
       first.focus();
       fireEvent.keyDown(first, { key: "ArrowRight" });
       const second = screen.getByRole("button", { name: /加粗/ });
@@ -379,6 +379,55 @@ describe("selection toolbar interactions", () => {
       expect(context.session.readText()).toBe("**hello** **world**");
       expect(context.view.state.selection.ranges).toHaveLength(2);
       for (const range of context.view.state.selection.ranges) expect(range.empty).toBe(false);
+    } finally {
+      context.cleanup();
+    }
+  });
+
+  it("returns focus to the editor after a mouse click so typing continues", async () => {
+    const context = setup("hello world");
+    try {
+      select(context.view, 0, 5);
+      drag();
+      fireEvent.click(screen.getByRole("button", { name: /斜体/ }));
+      await flush();
+      expect(context.session.readText()).toBe("*hello* world");
+      expect(context.view.hasFocus).toBe(true);
+
+      fireEvent.keyDown(context.view.contentDOM, { key: "Q" });
+      fireEvent.input(context.view.contentDOM);
+      expect(screen.getByRole("toolbar")).toBeInTheDocument();
+    } finally {
+      context.cleanup();
+    }
+  });
+
+  it("returns focus to the editor after keyboard activation", async () => {
+    const context = setup();
+    try {
+      select(context.view, 0, 5);
+      drag();
+      const first = screen.getByRole("button", { name: /^链接$/ });
+      first.focus();
+      fireEvent.keyDown(first, { key: "ArrowRight" });
+      const second = screen.getByRole("button", { name: /加粗/ });
+      expect(second).toHaveFocus();
+      fireEvent.keyDown(second, { key: "Enter" });
+      await flush();
+      expect(context.view.hasFocus).toBe(true);
+    } finally {
+      context.cleanup();
+    }
+  });
+
+  it("returns focus when it unmounts while a button has focus", () => {
+    const context = setup();
+    try {
+      select(context.view, 0, 5);
+      drag();
+      screen.getByRole("button", { name: /加粗/ }).focus();
+      context.result.unmount();
+      expect(context.view.hasFocus).toBe(true);
     } finally {
       context.cleanup();
     }

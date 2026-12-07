@@ -6,7 +6,8 @@ import type { AppError } from "@qingmo/shared";
 import { cx } from "./cx";
 import { MENU_MARGIN, placeMenu, placeSubmenu, type Rect } from "./position";
 
-export type MenuCloseReason = "select" | "escape" | "outside" | "scroll" | "resize" | "tab";
+export type MenuCloseReason =
+  "select" | "escape" | "outside" | "scroll" | "resize" | "blur" | "tab";
 
 export interface MenuItemSpec {
   type?: "item";
@@ -243,7 +244,8 @@ export function Menu({
     const onResize = () => close("resize");
     // Switching apps leaves the menu floating over a window the user is no
     // longer interacting with.
-    const onBlur = () => close("outside");
+    // The app lost focus, but no click moved it: give it back on return.
+    const onBlur = () => close("blur");
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("scroll", onScroll, true);
@@ -479,7 +481,9 @@ export function Menu({
               <span aria-hidden="true" className="text-center text-accent-strong">
                 {checked === "true" ? "✓" : checked === "mixed" ? "—" : ""}
               </span>
-              <span className="truncate">{entry.label}</span>
+              <span data-entry-label="" className="truncate">
+                {entry.label}
+              </span>
               {entry.shortcut ? (
                 <kbd className="pl-3 font-mono text-[10px] text-ink-faint">{entry.shortcut}</kbd>
               ) : null}
@@ -493,6 +497,8 @@ export function Menu({
               id={`${id}-submenu`}
               role="menu"
               aria-label={submenu.label}
+              data-qm-submenu="true"
+              onContextMenu={(event) => event.preventDefault()}
               className="fixed z-[calc(var(--qm-z-menu)+1)] max-h-[min(60vh,420px)] min-w-52 max-w-[calc(100vw-16px)] overflow-y-auto rounded-md border border-line-strong bg-surface-raised p-1 text-xs shadow-xl outline-none"
               onMouseDown={(event) => event.preventDefault()}
               onPointerEnter={clearCloseTimer}
@@ -533,6 +539,22 @@ export function Menu({
                   if (entry && isItem(entry)) activate(entry);
                 } else if (event.key === "Tab") {
                   close("tab");
+                } else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey) {
+                  typeahead.current += event.key.toLowerCase();
+                  if (typeaheadTimer.current) clearTimeout(typeaheadTimer.current);
+                  typeaheadTimer.current = setTimeout(() => {
+                    typeahead.current = "";
+                  }, 500);
+                  const hit = nodes.findIndex(
+                    (node) =>
+                      node.getAttribute("aria-disabled") !== "true" &&
+                      // The leading cell may hold a check mark, so match the
+                      // label cell, not the whole row (which contains <kbd>).
+                      (node.querySelector("[data-entry-label]")?.textContent ?? "")
+                        .toLowerCase()
+                        .includes(typeahead.current),
+                  );
+                  if (hit >= 0) move(hit);
                 } else {
                   return;
                 }
@@ -574,7 +596,9 @@ export function Menu({
                     <span aria-hidden="true" className="text-center">
                       {checked === "true" ? "✓" : checked === "mixed" ? "—" : ""}
                     </span>
-                    <span className="truncate">{entry.label}</span>
+                    <span data-entry-label="" className="truncate">
+                      {entry.label}
+                    </span>
                     {entry.shortcut ? (
                       <kbd className="pl-3 font-mono text-[10px] text-ink-faint">
                         {entry.shortcut}

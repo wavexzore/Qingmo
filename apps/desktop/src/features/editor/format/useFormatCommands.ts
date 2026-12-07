@@ -5,7 +5,7 @@ import { useAppServices } from "../../../app/AppServices";
 import { useToast } from "../../../components/ToastHost";
 import { commandRegistry } from "../../commands/CommandRegistry";
 import type { EditorSession } from "../EditorSession";
-import { buildFormatCommands } from "./formatCommands";
+import { buildFormatCommands, clearRegionCache } from "./formatCommands";
 
 /** Registers the per-session format, link and clipboard commands. */
 export function useFormatCommands(session: EditorSession): void {
@@ -23,6 +23,8 @@ export function useFormatCommands(session: EditorSession): void {
 
     return () => {
       for (const disposable of disposables) disposable.dispose();
+      // Do not retain the last EditorState (and its document) after closing.
+      clearRegionCache();
     };
   }, [ipc, session, t, toast]);
 }

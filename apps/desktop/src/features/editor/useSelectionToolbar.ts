@@ -60,6 +60,22 @@ export function useSelectionToolbar(session: EditorSession, menuOpen: boolean) {
     setData(null);
   }, [clearTimer]);
 
+  useEffect(() => {
+    // Switching apps leaves the bar floating over a window the user is no
+    // longer in, same as the context menu.
+    const onBlur = () => close();
+    window.addEventListener("blur", onBlur);
+    return () => window.removeEventListener("blur", onBlur);
+  }, [close]);
+
+  // A session swap keeps the old rect/context in state; the bar would float
+  // over the new document and format the wrong offsets.
+  useEffect(() => {
+    close();
+    dragging.current = false;
+    selfEdit.current = false;
+  }, [close, session]);
+
   const schedule = useCallback(() => {
     clearTimer();
     timer.current = setTimeout(() => {

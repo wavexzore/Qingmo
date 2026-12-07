@@ -7,8 +7,6 @@ import {
 } from "@codemirror/state";
 
 import {
-  detectSetext,
-  parseLinePrefix,
   renderLinePrefix,
   withHeading,
   withList,
@@ -16,8 +14,30 @@ import {
   withoutList,
   withoutQuote,
   type LinePrefix,
-  type ParsedLinePrefix,
 } from "./prefix";
+import { readFormatLines, setextUnderlines, withUnderlinedHeading, type FormatLine } from "./lines";
+
+interface Change {
+  from: number;
+  to: number;
+  insert: string;
+}
+
+const THEMATIC_BREAK = /^[ \t]*(?:-{3,}|\*{3,}|_{3,}|={3,})[ \t]*$/;
+
+const HEADING_LEVELS: Readonly<Record<string, 1 | 2 | 3 | 4 | 5 | 6>> = {
+  heading1: 1,
+  heading2: 2,
+  heading3: 3,
+  heading4: 4,
+  heading5: 5,
+  heading6: 6,
+};
+
+function deleteLine(doc: Text, number: number): Change {
+  const line = doc.line(number);
+  return { from: line.from, to: line.to < doc.length ? line.to + 1 : line.to, insert: "" };
+}
 
 export type BlockAction =
   | "paragraph"
@@ -35,62 +55,11 @@ export type BlockAction =
   | "clear"
   | "codeBlock";
 
-interface Change {
-  from: number;
-  to: number;
-  insert: string;
-}
-
-interface SelectedLine {
-  number: number;
-  prefix: ParsedLinePrefix;
-  content: string;
-  setext: 1 | 2 | null;
-}
-
-const HEADING_LEVELS: Readonly<Record<string, 1 | 2 | 3 | 4 | 5 | 6>> = {
-  heading1: 1,
-  heading2: 2,
-  heading3: 3,
-  heading4: 4,
-  heading5: 5,
-  heading6: 6,
-};
-
-function deleteLine(doc: Text, number: number): Change {
-  const line = doc.line(number);
-  return { from: line.from, to: line.to < doc.length ? line.to + 1 : line.to, insert: "" };
-}
-
-function selectedLines(state: EditorState): SelectedLine[] {
-  const numbers = new Set<number>();
-  for (const range of state.selection.ranges) {
-    const first = state.doc.lineAt(range.from).number;
-    let last = state.doc.lineAt(range.to).number;
-    if (!range.empty && last > first && state.doc.line(last).from === range.to) last -= 1;
-    for (let number = first; number <= last; number += 1) numbers.add(number);
-  }
-  return [...numbers]
-    .sort((a, b) => a - b)
-    .map((number) => {
-      const line = state.doc.line(number);
-      const prefix = parseLinePrefix(line.text);
-      return {
-        number,
-        prefix,
-        content: line.text.slice(prefix.end),
-        setext:
-          detectSetext(state.doc, number, line.text.slice(prefix.end), prefix.heading !== null)
-            ?.level ?? null,
-      };
-    });
-}
-
 /** Rewrites only `[line.from, prefixEnd)` and preserves everything else. */
 function rewritePrefixes(
   state: EditorState,
-  lines: readonly SelectedLine[],
-  next: (line: SelectedLine, index: number) => LinePrefix,
+  lines: readonly FormatLine[],
+  next: (line: FormatLine, index: number) => LinePrefix,
 ): Change[] {
   const changes: Change[] = [];
   lines.forEach((line, index) => {
@@ -102,20 +71,6 @@ function rewritePrefixes(
     }
   });
   return changes;
-}
-
-/**
- * Collects every Setext underline line number below a selected heading. A line
- * can be both a heading text and the underline of the previous heading, so
- * already claimed underlines are skipped.
- */
-function setextUnderlines(lines: readonly SelectedLine[]): Set<number> {
-  const underlines = new Set<number>();
-  for (const line of lines) {
-    if (underlines.has(line.number) || !line.setext) continue;
-    underlines.add(line.number + 1);
-  }
-  return underlines;
 }
 
 function mappedSelection(
@@ -132,31 +87,39 @@ function mappedSelection(
   );
 }
 
-function fenceRemoval(state: EditorState, lines: readonly SelectedLine[]): TransactionSpec | null {
+function fenceRemoval(state: EditorState, lines: readonly FormatLine[]): TransactionSpec | null {
   const first = state.doc.line(lines[0]?.number ?? 1);
   const last = state.doc.line(lines[lines.length - 1]?.number ?? 1);
-  ensureSyntaxTree(state, last.to, 50);
-  let node: import("@lezer/common").SyntaxNode | null = syntaxTree(state).resolveInner(
-    first.from,
-    1,
-  );
+  // `ensureSyntaxTree` does not write the parsed tree back into the state;
+  // reading `syntaxTree` here would inspect the pre-parse tree.
+  let tree = ensureSyntaxTree(state, last.to, 50) ?? syntaxTree(state);
+  for (let round = 0; round < 2 && tree.length < last.to; round += 1) {
+    tree = ensureSyntaxTree(state, last.to, 50) ?? tree;
+  }
+  let node: import("@lezer/common").SyntaxNode | null = tree.resolveInner(first.from, 1);
   while (node && node.name !== "FencedCode") node = node.parent;
   if (!node || node.from > first.from || node.to < last.to) return null;
 
   const opening = state.doc.lineAt(node.from);
-  const closing = state.doc.lineAt(Math.min(node.to, state.doc.length));
-  if (opening.number === closing.number) return null;
-  const deletions = [
-    deleteLine(state.doc, closing.number),
-    deleteLine(state.doc, opening.number),
-  ].sort((a, b) => a.from - b.from);
+  const lastContent = state.doc.lineAt(Math.min(node.to, state.doc.length));
+  // An unclosed fence has no closing line: the last content line must stay.
+  // The closer also has to use the opener's character and run length, or
+  // `~~~` above a content line starting with ``` is mistaken for the close.
+  const marker = opening.text.trimStart().charAt(0);
+  const run = opening.text.match(/^[`~]{3,}/)?.[0].length ?? 3;
+  const closed = new RegExp(`^[ \\t]*\\${marker}{${run},}[ \\t]*$`).test(lastContent.text);
+  const closing = closed ? lastContent : null;
+  if (closing && opening.number === closing.number) return null;
+  const deletions = [deleteLine(state.doc, opening.number)];
+  if (closing) deletions.push(deleteLine(state.doc, closing.number));
+  deletions.sort((a, b) => a.from - b.from);
   return {
     changes: deletions,
-    selection: mappedSelection(state, deletions, opening.from, closing.to),
+    selection: mappedSelection(state, deletions, opening.from, lastContent.to),
   };
 }
 
-function fenceAddition(state: EditorState, lines: readonly SelectedLine[]): TransactionSpec | null {
+function fenceAddition(state: EditorState, lines: readonly FormatLine[]): TransactionSpec | null {
   const first = state.doc.line(lines[0]?.number ?? 1);
   const last = state.doc.line(lines[lines.length - 1]?.number ?? 1);
   const content = state.doc.sliceString(first.from, last.to);
@@ -193,7 +156,7 @@ function fenceAddition(state: EditorState, lines: readonly SelectedLine[]): Tran
  * rewritten; content, indentation and paragraph attributes stay untouched.
  */
 export function applyBlockFormat(state: EditorState, action: BlockAction): TransactionSpec | null {
-  const lines = selectedLines(state);
+  const lines = withUnderlinedHeading(state, readFormatLines(state));
   if (lines.length === 0) return null;
   const firstLine = state.doc.line(lines[0]?.number ?? 1);
   const lastLine = state.doc.line(lines[lines.length - 1]?.number ?? 1);
@@ -221,9 +184,13 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
       }),
     );
   } else if (headingLevel) {
+    // A thematic break below a heading (`A\n---\n---`) is its own block; an
+    // ATX prefix would turn it into literal text.
+    const isBreak = (line: FormatLine): boolean =>
+      !line.setext && THEMATIC_BREAK.test(line.content);
     // Blank lines never carry a heading; they must not make an otherwise
     // uniform selection look mixed.
-    const headingLines = editable.filter((line) => line.content.trim() !== "");
+    const headingLines = editable.filter((line) => line.content.trim() !== "" && !isBreak(line));
     const allSame =
       headingLines.length > 0 &&
       headingLines.every(
@@ -231,14 +198,26 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
       );
     changes.push(
       ...rewritePrefixes(state, editable, (line) => {
+        if (isBreak(line) || line.content.trim() === "") return line.prefix;
         const base = line.setext ? withoutHeading(line.prefix) : line.prefix;
         return allSame ? withoutHeading(base) : withHeading(base, headingLevel);
       }),
     );
   } else if (action === "quote") {
-    const allQuoted = editable.every((line) => line.prefix.quote.length > 0);
+    // Blank lines must not veto the toggle: no editor turns a quoted list off
+    // by leaving an unquoted blank line in the middle.
+    const quoteLines = editable.filter(
+      (line) => line.content.trim() !== "" || line.prefix.quote.length > 0,
+    );
+    const allQuoted =
+      quoteLines.length > 0 && quoteLines.every((line) => line.prefix.quote.length > 0);
     changes.push(
       ...rewritePrefixes(state, editable, (line) => {
+        if (line.content.trim() === "") {
+          return allQuoted && line.prefix.quote.length > 0
+            ? withoutQuote(line.prefix)
+            : line.prefix;
+        }
         const base = line.setext
           ? withHeading(withoutHeading(line.prefix), line.setext)
           : line.prefix;
@@ -249,6 +228,7 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
   } else if (action === "noList") {
     changes.push(
       ...rewritePrefixes(state, editable, (line) => {
+        if (line.content.trim() === "") return line.prefix;
         const base = line.setext
           ? withHeading(withoutHeading(line.prefix), line.setext)
           : line.prefix;
@@ -257,10 +237,14 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
     );
   } else if (action === "bulletList" || action === "taskList") {
     const kind = action === "bulletList" ? "ul" : "task";
-    const allUl = editable.every((line) => line.prefix.list?.kind === "ul");
-    const allTask = editable.every((line) => line.prefix.list?.kind === "task");
+    const listLines = editable.filter((line) => line.content.trim() !== "");
+    const allUl =
+      listLines.length > 0 && listLines.every((line) => line.prefix.list?.kind === "ul");
+    const allTask =
+      listLines.length > 0 && listLines.every((line) => line.prefix.list?.kind === "task");
     changes.push(
       ...rewritePrefixes(state, editable, (line) => {
+        if (line.content.trim() === "") return line.prefix;
         const base = line.setext
           ? withHeading(withoutHeading(line.prefix), line.setext)
           : line.prefix;
@@ -268,12 +252,14 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
           if (allUl) return withoutList(base);
           return withList(base, "ul", 1);
         }
-        if (allTask) return withList(base, "ul", 1);
+        if (allTask) return withoutList(base);
         return withList(base, "task", 1);
       }),
     );
   } else if (action === "orderedList") {
-    const allOl = editable.every((line) => line.prefix.list?.kind === "ol");
+    const listLines = editable.filter((line) => line.content.trim() !== "");
+    const allOl =
+      listLines.length > 0 && listLines.every((line) => line.prefix.list?.kind === "ol");
     let counter = 1;
     changes.push(
       ...rewritePrefixes(state, editable, (line) => {

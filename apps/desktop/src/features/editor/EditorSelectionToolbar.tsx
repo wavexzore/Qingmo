@@ -7,9 +7,9 @@ import { EditorSelection } from "@codemirror/state";
 import { placeToolbar, type ToolbarPlacement } from "@qingmo/ui";
 import {
   readFormatState,
+  INLINE_FORMATS,
   type FormatContext,
   type FormatState,
-  type InlineFormat,
 } from "@qingmo/editor-core";
 
 import { commandRegistry, type CommandDefinition } from "../commands/CommandRegistry";
@@ -41,13 +41,6 @@ interface ToolbarButton {
 }
 
 const GROUP_ORDER = ["link", "inline", "clear", "more"] as const;
-const INLINE_FORMATS: readonly InlineFormat[] = [
-  "bold",
-  "italic",
-  "strike",
-  "inlineCode",
-  "highlight",
-];
 
 function pressedFor(id: string, state: FormatState): boolean | "mixed" | undefined {
   const inline = INLINE_FORMATS.find((format) => `format.${format}` === id);
@@ -76,6 +69,11 @@ export function EditorSelectionToolbar({
   const [activeIndex, setActiveIndex] = useState(0);
   const [placement, setPlacement] = useState<ToolbarPlacement | null>(null);
   const engaged = useRef(false);
+  // Mouse clicks keep focus in the editor (the panel cancels mousedown
+  // default); only keyboard navigation moves DOM focus into the toolbar.
+  const keyboardNav = useRef(false);
+  const restoreRef = useRef(restoreFocus);
+  restoreRef.current = restoreFocus;
   const readOnly = session.getSnapshot().readOnly || state.readOnly;
 
   const buttons = useMemo<ToolbarButton[]>(() => {
@@ -91,7 +89,11 @@ export function EditorSelectionToolbar({
 
     return commands.map((command: CommandDefinition) => {
       const inline = INLINE_FORMATS.find((format) => `format.${format}` === command.id);
-      const disabled = readOnly || (inline !== undefined && !formatState.inlineAvailable);
+      // Availability belongs to the command predicate (read-only + region);
+      // the toolbar only adds its whitespace-only inline rule.
+      const available = command.when ? command.when() : true;
+      const disabled =
+        readOnly || !available || (inline !== undefined && !formatState.inlineAvailable);
       const pressed = pressedFor(command.id, formatState);
       return {
         id: command.id,
@@ -103,6 +105,10 @@ export function EditorSelectionToolbar({
           void commandRegistry
             .execute(command.id)
             .then((result) => {
+              // A clicked button must not keep DOM focus: typing is the next
+              // action. The keyboard path needs it too, since the button may
+              // be focused from roving.
+              restoreFocus();
               if (!result.ok) {
                 toast.push(t(`errors:${result.error.code}`));
                 return;
@@ -127,7 +133,7 @@ export function EditorSelectionToolbar({
         },
       };
     });
-  }, [formatState, markSelfEdit, readOnly, session, t, toast]);
+  }, [formatState, markSelfEdit, readOnly, restoreFocus, session, t, toast]);
 
   useEffect(() => {
     setFormatState(readFormatState(state));
@@ -162,9 +168,22 @@ export function EditorSelectionToolbar({
   }, [onClose]);
 
   useEffect(() => {
-    if (!engaged.current) return;
+    if (!engaged.current || !keyboardNav.current) return;
     buttonRefs.current[activeIndex]?.focus({ preventScroll: true });
   }, [activeIndex]);
+
+  useLayoutEffect(
+    () => () => {
+      // Scrolling or a session swap can unmount the bar while a keyboard user
+      // sits on a button; focus would otherwise fall to <body>. Layout cleanup
+      // runs before React detaches the node, so the attribute is still there.
+      const active = document.activeElement;
+      if (active instanceof Element && active.closest("[data-selection-toolbar]")) {
+        restoreRef.current();
+      }
+    },
+    [],
+  );
 
   const focusButton = useCallback((index: number) => {
     const count = buttonRefs.current.length;
@@ -176,6 +195,7 @@ export function EditorSelectionToolbar({
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     engaged.current = true;
+    keyboardNav.current = true;
     if (event.key === "ArrowRight") {
       event.preventDefault();
       focusButton(activeIndex + 1);
@@ -233,12 +253,15 @@ export function EditorSelectionToolbar({
           }}
           type="button"
           aria-label={button.label}
-          aria-pressed={button.pressed === "mixed" ? "mixed" : button.pressed === true}
+          {...(button.pressed === undefined
+            ? {}
+            : { "aria-pressed": button.pressed === "mixed" ? "mixed" : button.pressed })}
           aria-disabled={button.disabled || undefined}
           tabIndex={index === activeIndex ? 0 : -1}
           disabled={button.disabled}
           onClick={() => {
             engaged.current = true;
+            keyboardNav.current = false;
             setActiveIndex(index);
             button.run();
           }}

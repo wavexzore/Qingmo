@@ -4,11 +4,11 @@ import { useTranslation } from "react-i18next";
 import {
   isOpenableHref,
   readFormatState,
+  INLINE_FORMATS,
   type FormatContext,
   type FormatState,
-  type InlineFormat,
 } from "@qingmo/editor-core";
-import { Menu, type MenuEntry, type MenuItemSpec } from "@qingmo/ui";
+import { Menu, type MenuCloseReason, type MenuEntry, type MenuItemSpec } from "@qingmo/ui";
 import type { AppError } from "@qingmo/shared";
 
 import { commandRegistry, type CommandDefinition } from "../commands/CommandRegistry";
@@ -21,17 +21,10 @@ export interface EditorContextMenuProps {
   anchor: { x: number; y: number };
   context: FormatContext;
   state: EditorSession["editorState"];
-  onClose(reason: "select" | "escape" | "outside" | "scroll" | "resize" | "tab"): void;
+  onClose(reason: MenuCloseReason): void;
   restoreFocus(): void;
 }
 
-const INLINE_FORMATS: readonly InlineFormat[] = [
-  "bold",
-  "italic",
-  "strike",
-  "inlineCode",
-  "highlight",
-];
 const INLINE_IDS = new Set(INLINE_FORMATS.map((format) => `format.${format}`));
 const SECTION_ORDER = ["clipboard", "inline", "paragraph", "list", "insert"] as const;
 const SEPARATORS = new Set(["inline", "paragraph", "list", "insert"]);

@@ -166,6 +166,38 @@ describe("readFormatState", () => {
     expect(readFormatState(stateFor("# a\nb", { anchor: 0, head: 5 })).heading).toBe("mixed");
   });
 
+  it("ignores blank lines when merging heading state", () => {
+    expect(readFormatState(stateFor("## a\n\n## b", { anchor: 0, head: 8 })).heading).toBe(2);
+    expect(readFormatState(stateFor("## a\n\n### b", { anchor: 0, head: 9 })).heading).toBe(
+      "mixed",
+    );
+  });
+
+  it("reports mixed when an inline mark covers only one end of the selection", () => {
+    expect(readFormatState(stateFor("A\n**b**", { anchor: 0, head: 4 })).inline.bold).toBe("mixed");
+    expect(readFormatState(stateFor("**a**", { anchor: 0, head: 5 })).inline.bold).toBe("on");
+    expect(readFormatState(stateFor("**a**", { anchor: 2, head: 5 })).inline.bold).toBe("on");
+    expect(readFormatState(multiStateFor("**a**\nplain", [2, 9], 0)).inline.bold).toBe("mixed");
+  });
+
+  it("ignores quoted blank lines for heading and list state", () => {
+    expect(readFormatState(stateFor("> # a\n> \n> # b", { anchor: 0, head: 12 }))).toMatchObject({
+      heading: 1,
+      list: "none",
+      quote: true,
+    });
+    expect(readFormatState(stateFor("> - a\n> \n> - b", { anchor: 0, head: 12 }))).toMatchObject({
+      heading: 0,
+      list: "ul",
+      quote: true,
+    });
+  });
+
+  it("reads the heading when the caret sits on the underline", () => {
+    expect(readFormatState(stateFor("Title\n===", { anchor: 6, head: 6 })).heading).toBe(1);
+    expect(readFormatState(stateFor("> T\n> ---", { anchor: 6, head: 6 })).heading).toBe(2);
+  });
+
   it("does not read the underline line as a second block state", () => {
     expect(readFormatState(stateFor("T\n---\n", { anchor: 0, head: 6 })).heading).toBe(2);
     expect(readFormatState(stateFor("- a\n  ---\n", { anchor: 0, head: 9 })).list).toBe("ul");

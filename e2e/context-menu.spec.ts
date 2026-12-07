@@ -49,18 +49,34 @@ async function selectionPoint(page: Page): Promise<{ x: number; y: number }> {
   return point;
 }
 
-async function wordPoint(page: Page, word: string): Promise<{ x: number; y: number }> {
-  const line = page.locator(".cm-line").filter({ hasText: word }).first();
-  const box = await line.boundingBox();
-  if (!box) throw new Error(`missing line for ${word}`);
-  return { x: box.x + Math.min(24, box.width / 2), y: box.y + box.height / 2 };
+async function textPoint(page: Page, text: string): Promise<{ x: number; y: number }> {
+  const point = await page.evaluate((needle) => {
+    const root = document.querySelector(".cm-content");
+    if (!root) return null;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const index = node.textContent?.indexOf(needle) ?? -1;
+      if (index < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + needle.length);
+      const box = range.getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    }
+    return null;
+  }, text);
+  if (!point) throw new Error(`missing text ${text}`);
+  return point;
 }
 
 test("right-click in prose opens the menu at the pointer and collapses the caret", async ({
   page,
 }) => {
   await openDocument(page);
-  const point = await wordPoint(page, "hello e2e");
+  // Establish a selection first, so "collapses" is not vacuously true.
+  await selectWord(page, "hello e2e");
+  // A point on "world", well outside the selected "hello".
+  const point = await textPoint(page, "world");
   await page.mouse.click(point.x, point.y, { button: "right" });
 
   const surface = menu(page);
@@ -68,10 +84,10 @@ test("right-click in prose opens the menu at the pointer and collapses the caret
   await expect(surface).toHaveAccessibleName("格式");
   await expect(surface.getByRole("separator").first()).toBeVisible();
 
-  const box = await surface.boundingBox();
-  if (!box) throw new Error("missing menu box");
-  expect(Math.abs(box.x - point.x)).toBeLessThanOrEqual(10);
-  expect(Math.abs(box.y - point.y)).toBeLessThanOrEqual(10);
+  const menuBox = await surface.boundingBox();
+  if (!menuBox) throw new Error("missing menu box");
+  expect(Math.abs(menuBox.x - point.x)).toBeLessThanOrEqual(10);
+  expect(Math.abs(menuBox.y - point.y)).toBeLessThanOrEqual(10);
   expect(page.url()).not.toContain("contextmenu");
 
   // The caret has to collapse to the pointer, not keep the previous selection.

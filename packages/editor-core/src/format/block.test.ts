@@ -63,7 +63,7 @@ describe("headings", () => {
 
   it("ignores blank lines when deciding to toggle headings off", () => {
     expect(run("# a\n\n# b", 0, 8, "heading1")).toBe("a\n\nb");
-    expect(run("# a\n\n## b", 0, 9, "heading2")).toBe("## a\n## \n## b");
+    expect(run("# a\n\n## b", 0, 9, "heading2")).toBe("## a\n\n## b");
   });
 
   it("keeps a thematic break below a list item", () => {
@@ -82,6 +82,47 @@ describe("headings", () => {
 
   it("clears a quoted Setext heading with its underline", () => {
     expect(run("> T\n> ---", 0, 9, "clear")).toBe("T\n");
+  });
+
+  it("leaves a real thematic break below the underline alone", () => {
+    expect(run("A\n---\n---", 0, 9, "heading1")).toBe("# A\n---");
+    expect(run("A\n===\n---", 0, 9, "heading2")).toBe("## A\n---");
+    // An already-ATX line keeps its level; the break still stays a break.
+    expect(run("# A\n\n---", 0, 8, "heading1")).toBe("A\n\n---");
+  });
+
+  it("treats a --- break after a paragraph as that paragraph's underline", () => {
+    // Ambiguous in Markdown; the heading reading wins so a caret on the rule
+    // does not silently act on the rule line only.
+    expect(run("A\n---", 3, 3, "heading1")).toBe("# A\n");
+    expect(run("A\n---", 3, 3, "paragraph")).toBe("A\n");
+  });
+
+  it("ignores blank lines when deciding whether the whole selection is toggled off", () => {
+    expect(run("> a\n\n> b", 0, 8, "quote")).toBe("a\n\nb");
+    expect(run("- a\n\n- b", 0, 8, "bulletList")).toBe("a\n\nb");
+    expect(run("- [ ] a\n\n- [ ] b", 0, 16, "taskList")).toBe("a\n\nb");
+    expect(run("1. a\n\n2. b", 0, 11, "orderedList")).toBe("a\n\nb");
+    expect(run("# a\n\n# b", 0, 8, "heading1")).toBe("a\n\nb");
+    // The blank line must not gain an empty heading.
+    expect(run("# a\n\n# b", 0, 8, "heading2")).toBe("## a\n\n## b");
+    // A quoted blank line still counts as quoted.
+    expect(run("> a\n> \n> b", 0, 10, "quote")).toBe("a\n\nb");
+  });
+
+  it("only treats a fence of the same character and length as closed", () => {
+    expect(run("~~~\n```", 0, 7, "codeBlock")).toBe("```");
+    expect(run("```\n~~~", 0, 7, "codeBlock")).toBe("~~~");
+    expect(run("~~~\na\n```", 0, 9, "codeBlock")).toBe("a\n```");
+    expect(run("````\na\n```", 0, 10, "codeBlock")).toBe("a\n```");
+    expect(run("~~~\na\n~~~", 0, 9, "codeBlock")).toBe("a\n");
+  });
+
+  it("treats a caret on the underline as the heading above it", () => {
+    expect(run("Title\n===", 6, 6, "heading1")).toBe("Title\n");
+    expect(run("Title\n===", 6, 6, "bulletList")).toBe("- # Title\n");
+    expect(run("Title\n===", 6, 6, "clear")).toBe("Title\n");
+    expect(run("Title\n===", 6, 6, "heading2")).toBe("## Title\n");
   });
 
   it("toggles a Setext heading within a mixed selection", () => {
@@ -111,7 +152,7 @@ describe("lists", () => {
     expect(run("- a", 0, 3, "bulletList")).toBe("a");
   });
 
-  it("turns task items back into bullets, not prose", () => {
+  it("turns task items back into bullets when bullet is asked for", () => {
     expect(run("- [ ] a", 0, 7, "bulletList")).toBe("- a");
   });
 
@@ -125,7 +166,7 @@ describe("lists", () => {
 
   it("adds and cancels task items", () => {
     expect(run("- a", 0, 3, "taskList")).toBe("- [ ] a");
-    expect(run("- [x] a", 0, 7, "taskList")).toBe("- a");
+    expect(run("- [x] a", 0, 7, "taskList")).toBe("a");
   });
 
   it("keeps separate caret lines and prefixes", () => {
@@ -165,5 +206,11 @@ describe("code blocks", () => {
 
   it("removes a fence for a selection covering the whole block", () => {
     expect(run("```js\na\n```", 0, 11, "codeBlock")).toBe("a\n");
+  });
+
+  it("keeps the content of an unclosed fence", () => {
+    expect(run("```\nconst a = 1;", 0, 17, "codeBlock")).toBe("const a = 1;");
+    expect(run("```\nconst a = 1;\n", 0, 18, "codeBlock")).toBe("const a = 1;\n");
+    expect(run("# T\n\n```\nconst a = 1;", 5, 22, "codeBlock")).toBe("# T\n\nconst a = 1;");
   });
 });

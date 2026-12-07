@@ -90,6 +90,10 @@ fn capability_contains_only_expected_permissions() {
         ]
     );
 
+    // The plugin default also grants `clear` and `read-image`; both texts go
+    // through explicit commands, so the narrower pair must stay the only grant.
+    assert!(!permissions.contains(&"clipboard-manager:default"));
+
     let forbidden_prefixes = [
         "fs:", "shell:", "http:", "store:", "sql:", "dialog:", "path:", "menu:", "tray:", "image:",
         "webview:", "window:", "updater:",

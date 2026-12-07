@@ -64,16 +64,19 @@ export function attachments(options: AttachmentsOptions): Extension {
       if (files.length === 0) {
         return false;
       }
+      // Read-only refuses before uploading; let the native paste proceed then.
+      if (!insert(view, files)) return false;
       event.preventDefault();
-      return insert(view, files);
+      return true;
     },
     drop(event, view) {
       const files = imageFiles(event.dataTransfer);
       if (files.length === 0) {
         return false;
       }
+      if (!insert(view, files)) return false;
       event.preventDefault();
-      return insert(view, files);
+      return true;
     },
   });
 }

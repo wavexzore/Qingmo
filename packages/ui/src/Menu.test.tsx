@@ -112,6 +112,37 @@ describe("Menu", () => {
     expect(onClose).toHaveBeenCalledWith("select");
   });
 
+  it("moves inside the submenu with typeahead", async () => {
+    setup();
+    const parent = screen.getByRole("menuitem", { name: /段落/ });
+    fireEvent.keyDown(parent, { key: "ArrowRight" });
+    const first = await screen.findByRole("menuitemradio", { name: /标题 1/ });
+    await waitFor(() => expect(first).toHaveFocus());
+
+    // Move away first, or a hit on the already focused item proves nothing.
+    fireEvent.keyDown(first, { key: "ArrowDown" });
+    const second = screen.getByRole("menuitemradio", { name: /标题 2/ });
+    await waitFor(() => expect(second).toHaveFocus());
+
+    fireEvent.keyDown(second, { key: "标" });
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "题" });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "h" });
+    // Labels are Chinese; a letter without a hit keeps the current item.
+    expect(first).toHaveFocus();
+  });
+
+  it("marks the submenu so the native menu does not reopen", async () => {
+    setup();
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: /段落/ }), { key: "ArrowRight" });
+    const submenu = await screen.findByRole("menu", { name: /段落/ });
+    expect(submenu).toHaveAttribute("data-qm-submenu", "true");
+
+    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    submenu.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
   it("keeps the submenu open while the pointer rests on a child", async () => {
     setup();
     const parent = screen.getByRole("menuitem", { name: /段落/ });
@@ -174,11 +205,11 @@ describe("Menu", () => {
     expect(screen.getByRole("menuitem", { name: /段落/ })).toHaveFocus();
   });
 
-  it("closes on window blur without restoring focus", async () => {
+  it("closes on window blur and restores focus for the return", async () => {
     const { onClose, restoreFocus } = setup();
     fireEvent.blur(window);
-    expect(onClose).toHaveBeenCalledWith("outside");
-    expect(restoreFocus).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledWith("blur");
+    expect(restoreFocus).toHaveBeenCalled();
   });
 
   it("closes on resize and restores focus", async () => {

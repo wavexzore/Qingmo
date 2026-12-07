@@ -157,7 +157,9 @@ export function EditorContextSurface({
   // A fresh session (⌘O, session swap) invalidates anchor, context and the
   // checked snapshot; the surface is not remounted, so drop the menu here.
   useEffect(() => {
-    close();
+    // A swap must also hand focus to the new view; "outside" would leave it on
+    // <body> because no click moved it.
+    close("scroll");
   }, [close, session]);
 
   // Watcher reloads swap the whole EditorState through `view.setState`, which
@@ -184,6 +186,17 @@ export function EditorContextSurface({
       return;
     }
     if (event.target instanceof Element && event.target.closest(".qm-minimap")) {
+      if (openRef.current) close("outside");
+      gestureRef.current = null;
+      return;
+    }
+
+    // The menu and toolbar portal to <body>; their React events still bubble
+    // through this capture handler, where their coordinates mean nothing.
+    if (
+      event.target instanceof Element &&
+      event.target.closest("[data-qm-menu], [data-qm-submenu], [data-selection-toolbar]")
+    ) {
       gestureRef.current = null;
       return;
     }
@@ -214,6 +227,11 @@ export function EditorContextSurface({
   };
 
   const onContextMenu = (event: ReactMouseEvent<HTMLDivElement>): void => {
+    // The minimap keeps the native menu even while a format menu is open.
+    if (event.target instanceof Element && event.target.closest(".qm-minimap")) {
+      if (openRef.current) close("outside");
+      return;
+    }
     if (openRef.current) {
       event.preventDefault();
       gestureRef.current = null;

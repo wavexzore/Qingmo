@@ -340,7 +340,7 @@ test("E2E-011: a 410k document reports the size limit and stays editable", async
   await expect(panel(page)).toBeVisible();
   await expect(panel(page)).toHaveAttribute("data-outline-limit", "size", { timeout: 15_000 });
   await expect(panel(page)).toHaveAttribute("data-outline-status", "partial");
-  await expect(panel(page)).toContainText("400k");
+  await expect(panel(page)).toContainText("400000");
 
   await editorContent(page).click();
   await page.keyboard.type("z");

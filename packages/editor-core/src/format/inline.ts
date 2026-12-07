@@ -6,9 +6,9 @@ import {
   type Text,
   type TransactionSpec,
 } from "@codemirror/state";
-import type { SyntaxNode } from "@lezer/common";
+import type { SyntaxNode, Tree } from "@lezer/common";
 
-import { parseLinePrefix } from "./prefix";
+import { detectSetext, parseLinePrefix } from "./prefix";
 import type { InlineFormat } from "./context";
 
 export type { InlineFormat } from "./context";
@@ -23,9 +23,12 @@ const INLINE_SPECS: Readonly<Record<InlineFormat, InlineSpec>> = {
   bold: { marker: "**", node: "StrongEmphasis", mark: "EmphasisMark" },
   italic: { marker: "*", node: "Emphasis", mark: "EmphasisMark" },
   strike: { marker: "~~", node: "Strikethrough", mark: "StrikethroughMark" },
-  highlight: { marker: "==", node: "Highlight", mark: "HighlightMark" },
   inlineCode: { marker: "`", node: "InlineCode", mark: "CodeMark" },
+  highlight: { marker: "==", node: "Highlight", mark: "HighlightMark" },
 };
+
+/** Canonical toolbar/menu order; desktop projects it instead of mirroring it. */
+export const INLINE_FORMATS: readonly InlineFormat[] = Object.keys(INLINE_SPECS) as InlineFormat[];
 
 const NODE_FORMATS: ReadonlyMap<string, InlineFormat> = new Map(
   (Object.entries(INLINE_SPECS) as [InlineFormat, InlineSpec][]).map(([format, spec]) => [
@@ -66,11 +69,39 @@ interface Prepared {
   anyChanges: boolean;
 }
 
-function exactMarks(state: EditorState, segment: Segment, format: InlineFormat): MarkRange | null {
+/**
+ * Parsing is asynchronous: `ensureSyntaxTree` returns the completed tree but
+ * does not write it into the state, so `syntaxTree(state)` would still be the
+ * pre-parse tree inside the same call. Always thread the returned tree.
+ */
+/**
+ * A single ensure call can hit its time budget and leave the tree short of
+ * `upto`; pressing on continues from the parser's cached position. Only
+ * formatted documents reach this path, so 250 ms per round is acceptable.
+ */
+function treeAt(state: EditorState, upto: number): Tree {
+  // Scale the total budget with the target so a 4M document is not cut off
+  // after 750ms, but stop as soon as the parser stops making progress.
+  const deadline = Date.now() + Math.min(4_000, Math.max(250, Math.floor(upto / 32)));
+  let tree = ensureSyntaxTree(state, upto, 250) ?? syntaxTree(state);
+  while (tree.length < upto) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    tree = ensureSyntaxTree(state, upto, Math.min(250, remaining)) ?? tree;
+  }
+  return tree;
+}
+
+function exactMarks(
+  state: EditorState,
+  tree: Tree,
+  segment: Segment,
+  format: InlineFormat,
+): MarkRange | null {
   if (segment.from >= segment.to) return null;
   const spec = INLINE_SPECS[format];
   const { doc } = state;
-  let node: SyntaxNode | null = syntaxTree(state).resolveInner(segment.from, 1);
+  let node: SyntaxNode | null = tree.resolveInner(segment.from, 1);
   while (node && (node.name !== spec.node || node.from > segment.from || node.to < segment.to)) {
     node = node.parent;
   }
@@ -171,18 +202,57 @@ function codeFence(text: string): string {
   return "`".repeat(longest + 1);
 }
 
-/** Inline nodes of `format` that overlap the segment. */
-function nodesTouching(state: EditorState, segment: Segment, format: InlineFormat): SyntaxNode[] {
-  const spec = INLINE_SPECS[format];
-  const nodes: SyntaxNode[] = [];
-  syntaxTree(state).iterate({
-    from: segment.from,
-    to: segment.to,
+/**
+ * Nodes binned by line, built with one `tree.iterate` per selection range.
+ * `tree.iterate({from, to})` walks siblings from the document root, so doing
+ * it per line made a 100k-line select-all quadratic.
+ */
+interface NodeIndex {
+  byLine: Map<number, SyntaxNode[]>;
+}
+
+function buildNodeIndex(tree: Tree, doc: Text, from: number, to: number): NodeIndex {
+  const byLine = new Map<number, SyntaxNode[]>();
+  tree.iterate({
+    from,
+    to,
     enter(node) {
-      if (node.name !== spec.node) return;
-      if (node.from < segment.to && node.to > segment.from) nodes.push(node.node);
+      const first = doc.lineAt(node.from).number;
+      const last = doc.lineAt(Math.min(node.to, doc.length)).number;
+      for (let number = first; number <= last; number += 1) {
+        const list = byLine.get(number);
+        if (list) list.push(node.node);
+        else byLine.set(number, [node.node]);
+      }
     },
   });
+  return { byLine };
+}
+
+function nodesFor(doc: Text, index: NodeIndex, segment: Segment): SyntaxNode[] {
+  const first = doc.lineAt(segment.from).number;
+  const last = doc.lineAt(segment.to).number;
+  if (first === last) return index.byLine.get(first) ?? [];
+  const seen = new Set<SyntaxNode>();
+  for (let number = first; number <= last; number += 1) {
+    for (const node of index.byLine.get(number) ?? []) seen.add(node);
+  }
+  return [...seen];
+}
+
+/** Inline nodes of `format` that overlap the segment. */
+function nodesTouching(
+  doc: Text,
+  index: NodeIndex,
+  segment: Segment,
+  format: InlineFormat,
+): SyntaxNode[] {
+  const spec = INLINE_SPECS[format];
+  const nodes: SyntaxNode[] = [];
+  for (const node of nodesFor(doc, index, segment)) {
+    if (node.name !== spec.node) continue;
+    if (node.from < segment.to && node.to > segment.from) nodes.push(node);
+  }
   return nodes;
 }
 
@@ -191,10 +261,15 @@ function nodesTouching(state: EditorState, segment: Segment, format: InlineForma
  * Toggling on a half-selected mark would otherwise leave a stray marker run
  * inside the new wrap.
  */
-function expandSegment(state: EditorState, segment: Segment, format: InlineFormat): Segment {
+function expandSegment(
+  doc: Text,
+  index: NodeIndex,
+  segment: Segment,
+  format: InlineFormat,
+): Segment {
   let { from, to } = segment;
   for (let round = 0; round < 8; round += 1) {
-    const partial = nodesTouching(state, { from, to }, format).filter(
+    const partial = nodesTouching(doc, index, { from, to }, format).filter(
       (node) => node.from < from || node.to > to,
     );
     if (partial.length === 0) break;
@@ -207,10 +282,15 @@ function expandSegment(state: EditorState, segment: Segment, format: InlineForma
 }
 
 /** Mark runs of every node of `format` fully covered by the segment. */
-function marksInside(state: EditorState, segment: Segment, format: InlineFormat): Segment[] {
+function marksInside(
+  doc: Text,
+  index: NodeIndex,
+  segment: Segment,
+  format: InlineFormat,
+): Segment[] {
   const spec = INLINE_SPECS[format];
   const deletions: Segment[] = [];
-  for (const node of nodesTouching(state, segment, format)) {
+  for (const node of nodesTouching(doc, index, segment, format)) {
     if (node.from < segment.from || node.to > segment.to) continue;
     for (let child = node.firstChild; child; child = child.nextSibling) {
       if (child.name === spec.mark) deletions.push({ from: child.from, to: child.to });
@@ -220,6 +300,43 @@ function marksInside(state: EditorState, segment: Segment, format: InlineFormat)
 }
 
 /** First/last surviving positions after removing the deleted mark runs. */
+/**
+ * Toggling off a mark whose content is selected but whose marker run is not
+ * fully covered, e.g. `**x**` with `[0,3]` or `***x***` with `[2,7]`. The
+ * content must be inside the selection; all marks of the node are removed so
+ * the result stays balanced (outer markers of other formats survive).
+ */
+function coveringMarks(
+  state: EditorState,
+  index: NodeIndex,
+  segment: Segment,
+  format: InlineFormat,
+): Segment[] | null {
+  const spec = INLINE_SPECS[format];
+  const matches: Segment[] = [];
+  for (const node of nodesFor(state.doc, index, segment)) {
+    if (node.name !== spec.node) continue;
+    const marks: Segment[] = [];
+    let contentFrom = node.from;
+    let contentTo = node.to;
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      if (child.name !== spec.mark) continue;
+      if (marks.length === 0) contentFrom = child.to;
+      contentTo = child.from;
+      marks.push({ from: child.from, to: child.to });
+    }
+    if (marks.length === 0 || contentFrom >= contentTo) continue;
+    if (contentFrom < segment.from || contentTo > segment.to) continue;
+    // Only marker characters may sit outside the node; other content means
+    // the selection extends beyond it and should be wrapped, not toggled.
+    const before = state.doc.sliceString(segment.from, Math.max(segment.from, node.from));
+    const after = state.doc.sliceString(Math.min(segment.to, node.to), segment.to);
+    if (!/^[*_~=`]*$/.test(before) || !/^[*_~=`]*$/.test(after)) continue;
+    matches.push(...marks);
+  }
+  return matches.length > 0 ? matches : null;
+}
+
 function boundaryPositions(segment: Segment, deletions: readonly Segment[]): Segment | null {
   let start = segment.from;
   let end = segment.to;
@@ -234,19 +351,21 @@ function boundaryPositions(segment: Segment, deletions: readonly Segment[]): Seg
 }
 
 /** Whether `pos` is the outer edge of an existing inline mark. */
-function structuralMark(state: EditorState, pos: number, side: "start" | "end"): boolean {
-  const tree = syntaxTree(state);
+function structuralMark(tree: Tree, pos: number, side: "start" | "end"): boolean {
   let node: SyntaxNode | null =
     side === "start" ? tree.resolveInner(pos, 1) : tree.resolveInner(Math.max(0, pos - 1), -1);
+  // Keep walking: `***x***` starts inside Strong before Emphasis, so stopping
+  // at the first format ancestor reports the outer edge as not structural.
   for (; node; node = node.parent) {
     if (!NODE_FORMATS.has(node.name)) continue;
-    return side === "start" ? node.from === pos : node.to === pos;
+    if (side === "start" ? node.from === pos : node.to === pos) return true;
   }
   return false;
 }
 
 function wrapped(
   state: EditorState,
+  tree: Tree,
   format: InlineFormat,
   segment: Segment,
   deletions: readonly Segment[] = [],
@@ -272,11 +391,11 @@ function wrapped(
     return { ...base, mode: "wrap", open: fence + pad, close: pad + fence };
   }
   const edge = spec.marker.charAt(0);
-  const escapeStart = text.startsWith(edge) && !structuralMark(state, edges.from, "start");
+  const escapeStart = text.startsWith(edge) && !structuralMark(tree, edges.from, "start");
   const escapeEnd =
     text.endsWith(edge) &&
     !(text.length === 1 && escapeStart) &&
-    !structuralMark(state, edges.to, "end");
+    !structuralMark(tree, edges.to, "end");
   return {
     ...base,
     mode: "wrap",
@@ -301,7 +420,12 @@ interface CaretTarget {
  * caret first moves past the prefix and then past a touching marker run when
  * one exists.
  */
-function caretTarget(state: EditorState, caret: number, format: InlineFormat): CaretTarget {
+function caretTarget(
+  state: EditorState,
+  tree: Tree,
+  caret: number,
+  format: InlineFormat,
+): CaretTarget {
   const spec = INLINE_SPECS[format];
   const edge = spec.marker.charAt(0);
   const { doc } = state;
@@ -319,8 +443,8 @@ function caretTarget(state: EditorState, caret: number, format: InlineFormat): C
   };
 
   if (run > 0) {
-    const opening = structuralMark(state, from, "start");
-    const closing = structuralMark(state, to, "end");
+    const opening = structuralMark(tree, from, "start");
+    const closing = structuralMark(tree, to, "end");
     if (closing) {
       const before = wordWithin(from - 1);
       if (before) return { segment: before, insert: false };
@@ -351,6 +475,8 @@ function caretTarget(state: EditorState, caret: number, format: InlineFormat): C
 function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boolean): Prepared {
   const ranges = state.selection.ranges;
   const produced: { segment: Segment; owner: number; empty: boolean; insert: boolean }[] = [];
+  const indexes = new Map<number, NodeIndex>();
+  const trees = new Map<number, Tree>();
   ranges.forEach((range, owner) => {
     if (range.empty) {
       const caret = Math.max(0, Math.min(range.head, state.doc.length));
@@ -366,7 +492,9 @@ function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boo
           insert: false,
         });
       } else {
-        const target = caretTarget(state, clamped, format ?? "bold");
+        const tree = treeAt(state, Math.min(clamped + 1, state.doc.length));
+        trees.set(owner, tree);
+        const target = caretTarget(state, tree, clamped, format ?? "bold");
         produced.push({
           segment: target.segment,
           owner,
@@ -376,12 +504,15 @@ function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boo
       }
       return;
     }
-    // One parse per range; per-segment `ensureSyntaxTree` calls re-run the
-    // parser and dominate large selections.
-    ensureSyntaxTree(state, range.to, 250);
+    // One parse and one node walk per range; the per-line functions then only
+    // look at the nodes binned for that line.
+    const tree = treeAt(state, range.to);
+    trees.set(owner, tree);
+    const index = buildNodeIndex(tree, state.doc, range.from, range.to);
+    indexes.set(owner, index);
     for (const segment of segmentsForRange(state, range)) {
       const expanded =
-        format && !unwrapAll ? expandSegment(state, segment, format) : { ...segment };
+        format && !unwrapAll ? expandSegment(state.doc, index, segment, format) : { ...segment };
       produced.push({ segment: expanded, owner, empty: false, insert: false });
     }
   });
@@ -402,20 +533,28 @@ function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boo
   for (const entry of merged) {
     if (entry.empty) {
       if (format && !unwrapAll) {
+        const stored = trees.get(entry.owner);
+        const tree =
+          stored && stored.length >= entry.segment.to + 1
+            ? stored
+            : treeAt(state, Math.min(entry.segment.to + 1, state.doc.length));
         const item = entry.insert
-          ? wrapped(state, format, entry.segment)
-          : { ...wrapped(state, format, entry.segment), open: "", close: "" };
+          ? wrapped(state, tree, format, entry.segment)
+          : { ...wrapped(state, tree, format, entry.segment), open: "", close: "" };
         items.push({ ...item, owner: entry.owner, empty: true });
       }
       continue;
     }
     let formatForItem = format;
     let marks: MarkRange | null = null;
+    const stored = trees.get(entry.owner);
+    const tree =
+      stored && stored.length >= entry.segment.to ? stored : treeAt(state, entry.segment.to);
     if (formatForItem) {
-      marks = exactMarks(state, entry.segment, formatForItem);
+      marks = exactMarks(state, tree, entry.segment, formatForItem);
     } else {
       for (const candidate of NODE_FORMATS.values()) {
-        const candidateMarks = exactMarks(state, entry.segment, candidate);
+        const candidateMarks = exactMarks(state, tree, entry.segment, candidate);
         if (candidateMarks) {
           formatForItem = candidate;
           marks = candidateMarks;
@@ -428,11 +567,29 @@ function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boo
     if (marks) {
       deletions = [...marks.opening, ...marks.closing];
     } else if (formatForItem && !unwrapAll) {
+      const index = indexes.get(entry.owner);
+      const edgeMarks = index ? coveringMarks(state, index, segment, formatForItem) : null;
+      if (edgeMarks) {
+        // Same shape as a full mark: empty open/close and only deletions.
+        const item: Item = {
+          segment,
+          owner: entry.owner,
+          mode: "unwrap",
+          marks: null,
+          deletions: edgeMarks,
+          open: "",
+          close: "",
+          closeAt: segment.to,
+          empty: false,
+        };
+        items.push(item);
+        continue;
+      }
       // A half-covered marker run is re-wrapped as part of the whole node so
       // its old marks can be replaced instead of escaped as body text.
-      if (nodesTouching(state, segment, formatForItem).length > 0) {
-        segment = expandSegment(state, segment, formatForItem);
-        deletions = marksInside(state, segment, formatForItem);
+      if (index && nodesTouching(state.doc, index, segment, formatForItem).length > 0) {
+        segment = expandSegment(state.doc, index, segment, formatForItem);
+        deletions = marksInside(state.doc, index, segment, formatForItem);
       }
     }
     const item: Item = {
@@ -447,7 +604,7 @@ function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boo
       empty: false,
     };
     if (!marks && formatForItem && !unwrapAll) {
-      const wrappedItem = wrapped(state, formatForItem, segment, deletions);
+      const wrappedItem = wrapped(state, tree, formatForItem, segment, deletions);
       item.mode = "wrap";
       item.open = wrappedItem.open;
       item.close = wrappedItem.close;
@@ -509,13 +666,24 @@ function removedBefore(item: Item, pos: number): number {
 }
 
 function mapPosition(items: readonly Item[], pos: number): number {
+  // The caret may have been clamped past a block prefix; the item it resolved
+  // to then starts to its right. Park it inside the new markers.
+  const anchor = items[0];
+  if (anchor && anchor.empty && pos <= anchor.segment.from) {
+    return anchor.segment.from + anchor.open.length;
+  }
   let shift = 0;
   let mapped = pos;
   for (const item of items) {
     if (item.mode === "keep") continue;
     const { from, to } = item.segment;
     if (item.empty && item.mode === "wrap" && !item.open) return from + shift;
-    if (mapped < from) break;
+    if (mapped < from) {
+      // Only the first item can start to the right of the caret (block prefix
+      // clamp). Land inside its markers so the next key is not typed in front.
+      if (item === items[0] && item.mode === "wrap") return from + shift + item.open.length;
+      break;
+    }
     if (mapped >= to) {
       // Only deletions that end before the position shift it. A closing
       // marker at/after the content end sits behind a caret parked on `to`,
@@ -528,6 +696,9 @@ function mapPosition(items: readonly Item[], pos: number): number {
       // `closeAt` may sit before `to` when the last content character is a
       // marker and the close marker goes in front of it.
       if (item.closeAt < to) shift += item.close.length;
+      // A caret parked inside a deleted marker run collapses to its start.
+      const enclosing = item.deletions.find((d) => mapped > d.from && mapped < d.to);
+      if (enclosing) mapped = enclosing.from;
       continue;
     }
     for (const deletion of item.deletions) {
@@ -565,8 +736,7 @@ export function applyInlineFormat(
 /** Removes every inline mark touched by the selection (used by clear). */
 export function applyInlineUnwrapAll(state: EditorState): TransactionSpec | null {
   const ranges = state.selection.ranges;
-  ensureSyntaxTree(state, state.doc.length, 50);
-  const tree = syntaxTree(state);
+  const tree = treeAt(state, state.doc.length);
   const deletions: { from: number; to: number }[] = [];
 
   for (const range of ranges) {
@@ -649,14 +819,34 @@ export function applyInlineUnwrapAll(state: EditorState): TransactionSpec | null
 }
 
 function labelFor(doc: Text, from: number, to: number): string {
-  const raw = doc.sliceString(from, to).replace(/\r?\n/g, " ");
+  // Fold the selection to one line, dropping the block prefix of every fully
+  // covered line so a multi-line list becomes `[a b](url)`, not `[a - b](url)`.
+  const firstLine = doc.lineAt(from);
+  const parts = [doc.sliceString(from, Math.min(to, firstLine.to))];
+  const lastLine = doc.lineAt(to).number;
+  for (let number = firstLine.number + 1; number <= lastLine; number += 1) {
+    const line = doc.line(number);
+    const start =
+      line.to <= to ? line.from + parseLinePrefix(line.text).end : Math.min(line.from, to);
+    parts.push(doc.sliceString(start, Math.min(to, line.to)));
+  }
+  const raw = parts
+    .filter((part) => part !== "")
+    .join(" ")
+    .trim();
   let label = "";
   for (let index = 0; index < raw.length; index += 1) {
     const char = raw.charAt(index);
     const next = raw.charAt(index + 1);
-    if (char === "\\" && (next === "[" || next === "]")) {
-      label += next;
-      index += 1;
+    if (char === "\\") {
+      // Keep an existing ASCII-punctuation escape; a bare backslash (including
+      // a trailing one) must be doubled or it escapes the closing bracket.
+      if (next !== "" && /[!-/:-@[-`{-~]/.test(next)) {
+        label += "\\" + next;
+        index += 1;
+      } else {
+        label += "\\\\";
+      }
     } else if (char === "[" || char === "]") {
       label += `\\${char}`;
     } else {
@@ -672,17 +862,55 @@ function labelFor(doc: Text, from: number, to: number): string {
  */
 export function applyLink(state: EditorState): TransactionSpec | null {
   const range = state.selection.main;
-  const from = Math.max(0, Math.min(range.from, state.doc.length));
-  const to = Math.max(from, Math.min(range.to, state.doc.length));
+  const rawFrom = Math.max(0, Math.min(range.from, state.doc.length));
+  const rawTo = Math.max(rawFrom, Math.min(range.to, state.doc.length));
   const { doc } = state;
+  // A block prefix (`#`, `-`, `>`) must stay outside the label or the line
+  // stops being a heading/list/quote.
+  let line = doc.lineAt(rawFrom);
+  let prefixEnd = Math.min(line.from + parseLinePrefix(line.text).end, line.to);
+  let from = Math.max(rawFrom, prefixEnd);
+  let to = Math.max(rawTo, from);
 
-  ensureSyntaxTree(state, to, 50);
+  // A Setext underline belongs to the heading above it: the underline must
+  // stay outside the label, and a caret on it edits that heading.
+  const previousLine = line.number > 1 ? doc.line(line.number - 1) : null;
+  const previousPrefix = previousLine ? parseLinePrefix(previousLine.text) : null;
+  const onUnderline =
+    previousLine !== null &&
+    previousPrefix !== null &&
+    detectSetext(
+      doc,
+      previousLine.number,
+      previousLine.text.slice(previousPrefix.end),
+      previousPrefix.heading !== null,
+    ) !== null;
+  if (onUnderline && previousLine) {
+    line = previousLine;
+    prefixEnd = previousLine.to;
+    from = previousLine.to;
+    to = previousLine.to;
+  } else {
+    const lastLine = doc.lineAt(rawTo);
+    if (lastLine.number > 1) {
+      const heading = doc.line(lastLine.number - 1);
+      const headingPrefix = parseLinePrefix(heading.text);
+      if (
+        detectSetext(
+          doc,
+          heading.number,
+          heading.text.slice(headingPrefix.end),
+          headingPrefix.heading !== null,
+        )
+      ) {
+        to = Math.min(to, heading.to);
+      }
+    }
+  }
+
+  const tree = treeAt(state, rawTo > to ? rawTo : to);
   let link: SyntaxNode | null = null;
-  for (
-    let node: SyntaxNode | null = syntaxTree(state).resolveInner(from, 1);
-    node;
-    node = node.parent
-  ) {
+  for (let node: SyntaxNode | null = tree.resolveInner(from, 1); node; node = node.parent) {
     if (node.name === "Link") {
       link = node;
       break;
@@ -706,17 +934,21 @@ export function applyLink(state: EditorState): TransactionSpec | null {
     }
   }
 
+  // A bare prefix (`#`, `-`, `1.`, `>`, `- [ ]`) needs a separating space or
+  // the link becomes part of the marker text.
+  const gap = prefixEnd === line.to && line.text !== "" && !/[ \t]$/.test(line.text) ? " " : "";
+
   if (range.empty) {
-    const insert = "[](url)";
+    const insert = `${gap}[](url)`;
     return {
       changes: { from, insert },
-      selection: EditorSelection.cursor(from + 1),
+      selection: EditorSelection.cursor(from + gap.length + 1),
     };
   }
 
   const label = labelFor(doc, from, to);
-  const insert = `[${label}](url)`;
-  const hrefFrom = from + 1 + label.length + 2;
+  const insert = `${gap}[${label}](url)`;
+  const hrefFrom = from + gap.length + 1 + label.length + 2;
   return {
     changes: { from, to, insert },
     selection: EditorSelection.range(hrefFrom, hrefFrom + 3),

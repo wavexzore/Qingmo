@@ -1,3 +1,5 @@
+export * from "./clipboard";
+
 export {
   createEditorState,
   imageSrcCompartment,
@@ -153,7 +155,12 @@ export {
   type ParsedLinePrefix,
 } from "./format/prefix";
 export { applyBlockFormat, type BlockAction } from "./format/block";
-export { applyInlineFormat, applyInlineUnwrapAll, applyLink } from "./format/inline";
+export {
+  applyInlineFormat,
+  applyInlineUnwrapAll,
+  applyLink,
+  INLINE_FORMATS,
+} from "./format/inline";
 export {
   applyClearFormat,
   applyFormatCommand,

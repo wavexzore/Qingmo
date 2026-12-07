@@ -1,4 +1,5 @@
-import { StateEffect } from "@codemirror/state";
+import { EditorSelection, EditorState, StateEffect } from "@codemirror/state";
+import { setReadOnlyEffect } from "@qingmo/editor-core";
 import { EditorView } from "@codemirror/view";
 
 import { editorOpenExternal } from "@qingmo/editor-core";
@@ -50,8 +51,8 @@ function payload(overrides: Partial<FilePayload> = {}): FilePayload {
   };
 }
 
-function build(readOnly = false) {
-  const session = EditorSession.create(payload({ readOnly }));
+function build(readOnly = false, overrides: Partial<FilePayload> = {}) {
+  const session = EditorSession.create(payload({ readOnly, ...overrides }));
   const parent = document.createElement("div");
   document.body.append(parent);
   const view = new EditorView({ state: session.editorState, parent });
@@ -204,6 +205,19 @@ describe("format command table", () => {
     }
   });
 
+  it("gates writes on the state read-only facet even when the snapshot is writable", () => {
+    const context = build(false);
+    try {
+      context.view.dispatch({ effects: setReadOnlyEffect(true) });
+      const byId = new Map(context.commands.map((command) => [command.id, command]));
+      expect(byId.get("format.bold")?.when?.()).toBe(false);
+      expect(byId.get("clipboard.paste")?.when?.()).toBe(false);
+      expect(byId.get("clipboard.copy")?.when?.()).toBe(true);
+    } finally {
+      context.cleanup();
+    }
+  });
+
   it("keeps inline commands out of fenced code but lets codeBlock remove the fence", () => {
     const context = build();
     try {
@@ -217,6 +231,80 @@ describe("format command table", () => {
       expect(byId.get("format.clear")?.when?.()).toBe(false);
       expect(byId.get("format.heading2")?.when?.()).toBe(false);
       expect(byId.get("format.codeBlock")?.when?.()).toBe(true);
+    } finally {
+      context.cleanup();
+    }
+  });
+
+  it("refuses a paste whose combined result passes the 16 MiB save limit", async () => {
+    const nine = "x".repeat(9 * 1024 * 1024);
+    const context = build(false, { text: nine, size: nine.length, textUnits: nine.length });
+    try {
+      context.view.dispatch({ selection: { anchor: 0 } });
+      context.ipc.setClipboard("y".repeat(9 * 1024 * 1024));
+      await context.commands.find((command) => command.id === "clipboard.paste")?.run();
+      expect(context.pushToast).toHaveBeenCalledWith("errors:FILE_TOO_LARGE");
+      expect(context.session.editorState.doc.length).toBe(nine.length);
+
+      // A smaller paste that still fits is accepted.
+      context.pushToast.mockClear();
+      context.ipc.setClipboard("y".repeat(4 * 1024 * 1024));
+      await context.commands.find((command) => command.id === "clipboard.paste")?.run();
+      expect(context.pushToast).not.toHaveBeenCalled();
+      expect(context.session.editorState.doc.length).toBe(13 * 1024 * 1024);
+    } finally {
+      context.cleanup();
+    }
+  }, 20_000);
+
+  it("counts the document encoding when rejecting an oversized paste", async () => {
+    const text = "a".repeat(8_400_000);
+    const context = build(false, {
+      text,
+      size: text.length,
+      textUnits: text.length,
+      format: { encoding: "utf16Le", hasBom: true, eol: "lf" },
+    });
+    try {
+      context.view.dispatch({ selection: { anchor: 0 } });
+      context.ipc.setClipboard("x");
+      await context.commands.find((command) => command.id === "clipboard.paste")?.run();
+      expect(context.pushToast).toHaveBeenCalledWith("errors:FILE_TOO_LARGE");
+      expect(context.session.editorState.doc.length).toBe(text.length);
+    } finally {
+      context.cleanup();
+    }
+  }, 20_000);
+
+  it("copies and deletes the same text when the selection moves during the await", async () => {
+    const context = build(false, { text: "hello world", size: 11, textUnits: 11 });
+    try {
+      context.view.dispatch({ selection: { anchor: 0, head: 5 } });
+      context.ipc.setDelay(20);
+      const running = context.commands.find((command) => command.id === "clipboard.cut")?.run();
+      context.view.dispatch({ selection: { anchor: 6, head: 11 } });
+      await running;
+      expect(context.session.readText()).toBe("hello ");
+      expect(context.ipc.clipboardText).toBe("world");
+    } finally {
+      context.cleanup();
+    }
+  });
+
+  it("keeps every cursor after a multi-cursor paste", async () => {
+    const context = build(false, { text: "ab", size: 2, textUnits: 2 });
+    try {
+      context.view.dispatch({ selection: { anchor: 0 } });
+      context.view.dispatch({
+        effects: StateEffect.appendConfig.of(EditorState.allowMultipleSelections.of(true)),
+      });
+      context.view.dispatch({
+        selection: EditorSelection.create([EditorSelection.cursor(0), EditorSelection.cursor(1)]),
+      });
+      context.ipc.setClipboard("XY");
+      await context.commands.find((command) => command.id === "clipboard.paste")?.run();
+      expect(context.session.readText()).toBe("XYaXYb");
+      expect(context.view.state.selection.ranges.map((range) => range.head)).toEqual([2, 5]);
     } finally {
       context.cleanup();
     }
