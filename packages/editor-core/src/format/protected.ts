@@ -81,7 +81,7 @@ function indentColumns(indent: string): number {
 }
 
 /** Column where the line's content starts, including quote markers. */
-function contentColumn(prefix: ReturnType<typeof parseLinePrefix>, text: string): number {
+export function contentColumn(prefix: ReturnType<typeof parseLinePrefix>, text: string): number {
   const quoteEnd = prefix.indent.length + prefix.quote.length;
   const rest = /^[ \t]*/.exec(text.slice(quoteEnd))?.[0] ?? "";
   return indentColumns(prefix.indent) + prefix.quote.length + indentColumns(rest);
@@ -95,26 +95,26 @@ function contentColumn(prefix: ReturnType<typeof parseLinePrefix>, text: string)
  */
 function listContentIndent(doc: Text, lineNumber: number, content: number): number | null {
   const stop = Math.max(1, lineNumber - 5_000);
-  let sawBlank = false;
-  let minNonList = Infinity;
+  // The line directly below each blank must reach the item's content indent;
+  // lines inside the marker's own block are lazy continuations and may not.
+  let lastIndent = Infinity;
+  let hasLineBelow = false;
+  let strictMin = Infinity;
   for (let number = lineNumber - 1; number >= stop; number -= 1) {
     const text = doc.line(number).text;
     if (text.trim() === "") {
-      // Lazy paragraph continuations need no indent, but after a blank the
-      // line must reach the item's content indent to stay inside it.
-      sawBlank = true;
+      if (hasLineBelow) strictMin = Math.min(strictMin, lastIndent);
       continue;
     }
     const prefix = parseLinePrefix(text);
     const indent = indentColumns(prefix.indent) + prefix.quote.length;
     if (prefix.list) {
       const start = indent + indentColumns(`${prefix.list.marker}${prefix.list.gap}`);
-      if (sawBlank && minNonList < start) return null;
+      if (strictMin < start) return null;
       return start <= content ? start : null;
     }
-    minNonList = Math.min(minNonList, indent);
-    // A top-level line outside any list can never continue one.
-    if (indent === 0) return null;
+    lastIndent = indent;
+    hasLineBelow = true;
   }
   return null;
 }
@@ -145,7 +145,17 @@ function delimiterLines(doc: Text): LineSets {
     if (fence) {
       // Closing fences may repeat the opener's quote container and list
       // indentation, but a list marker inside a fence is content.
-      if (closesFence(raw, fence.quoteDepth, fence.char, fence.run, fence.indent)) {
+      const prefix = parseLinePrefix(raw);
+      const content = contentColumn(prefix, raw);
+      if (
+        closesFence(
+          raw,
+          fence.quoteDepth,
+          fence.char,
+          fence.run,
+          Math.max(fence.indent, content),
+        )
+      ) {
         sets.delimiters.add(number);
         fence = null;
         continue;
@@ -153,7 +163,6 @@ function delimiterLines(doc: Text): LineSets {
       // A non-blank line leaving the opener's quote/list container ends the
       // fence implicitly; reprocess the line as ordinary source.
       if (raw.trim() !== "") {
-        const prefix = parseLinePrefix(raw);
         const quoteDepth = (prefix.quote.match(/>/g) ?? []).length;
         const indent = contentColumn(prefix, raw);
         const listCol = prefix.list ? indentColumns(prefix.indent) + prefix.quote.length : null;
@@ -239,7 +248,14 @@ export function closesFence(
 ): boolean {
   const strip = (source: string): string => {
     let count = 0;
-    while (count < source.length && count < indent + 3 && /[ \t]/.test(source.charAt(count))) {
+    let column = 0;
+    while (count < source.length && /[ \t]/.test(source.charAt(count))) {
+      // Tabs stop at the next four-column boundary; four columns is content,
+      // not closer indentation (CommonMark allows at most three).
+      const next =
+        source.charAt(count) === "\t" ? column + 4 - (column % 4) : column + 1;
+      if (next > indent + 3) break;
+      column = next;
       count += 1;
     }
     return source.slice(count);

@@ -404,6 +404,10 @@ describe("code blocks", () => {
     expect(run(doc, 0, doc.length, "codeBlock")).toBe("a\n");
     const indented = "```\na\n    ```";
     expect(run(indented, 0, indented.length, "codeBlock")).toBe("a\n    ```");
+    const tabbed = "```\na\n\t```";
+    expect(run(tabbed, 0, tabbed.length, "codeBlock")).toBe("a\n\t```");
+    const three = "```\na\n   ```";
+    expect(run(three, 0, three.length, "codeBlock")).toBe("a\n");
   });
 
   it("removes quoted list fences and stops at an implicit list end", () => {
