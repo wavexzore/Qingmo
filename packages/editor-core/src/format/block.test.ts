@@ -308,6 +308,12 @@ describe("code blocks", () => {
     expect([...protectedLines(htmlState, 4, 4)]).toContain(4);
     expect(run(html, htmlLine.from, htmlLine.to, "heading2")).toBeNull();
 
+    const long = `<div>\n${Array.from({ length: 150 }, (_, index) => `row ${index}`).join(
+      "\n",
+    )}\n</div>\n`;
+    const longState = createEditorState({ doc: long });
+    expect([...protectedLines(longState, 100, 100)]).toContain(100);
+
     const table = "| a |\n| - |\nplain\n";
     const tableState = createEditorState({ doc: table });
     const tail = tableState.doc.line(3);

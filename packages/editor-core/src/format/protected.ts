@@ -34,7 +34,7 @@ export function structuralHintRange(
   let hintFirst = first;
   while (
     hintFirst > 1 &&
-    first - hintFirst < 100 &&
+    first - hintFirst < 1_000 &&
     state.doc.line(hintFirst - 1).text.trim() !== ""
   ) {
     hintFirst -= 1;
@@ -42,7 +42,7 @@ export function structuralHintRange(
   let hintLast = last;
   while (
     hintLast < state.doc.lines &&
-    hintLast - last < 100 &&
+    hintLast - last < 1_000 &&
     state.doc.line(hintLast + 1).text.trim() !== ""
   ) {
     hintLast += 1;
