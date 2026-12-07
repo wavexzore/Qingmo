@@ -2,6 +2,8 @@ import { syntaxTree } from "@codemirror/language";
 import { Prec } from "@codemirror/state";
 import { EditorView, ViewPlugin, keymap, type ViewUpdate } from "@codemirror/view";
 
+import { closesFence } from "../format/protected";
+
 /**
  * Typora treats a fence as a fixed block: typing the opening marker creates a
  * self-contained code block instead of pairing with a closing fence further
@@ -23,12 +25,8 @@ const pendingFences = new WeakMap<EditorView, PendingFence>();
 
 const OPENING = /^(\s{0,3})(`{3,}|~{3,})(.*)$/;
 const BARE_FENCE = /^ {0,3}(`{3,}|~{3,})$/;
-const CLOSING = /^ {0,3}(`{3,}|~{3,})\s*$/;
-
 function isClosingFence(text: string, char: string, minLength: number): boolean {
-  const match = CLOSING.exec(text);
-  const run = match?.[1];
-  return !!run && run[0] === char && run.length >= minLength;
+  return closesFence(text, 0, char, minLength);
 }
 
 /**
