@@ -69,7 +69,7 @@ function contentColumn(prefix: ReturnType<typeof parseLinePrefix>, text: string)
  * less indentation than the list item ends the list.
  */
 function listContentIndent(doc: Text, lineNumber: number, content: number): number | null {
-  const stop = Math.max(1, lineNumber - 1000);
+  const stop = Math.max(1, lineNumber - 5_000);
   for (let number = lineNumber - 1; number >= stop; number -= 1) {
     const text = doc.line(number).text;
     if (text.trim() === "") continue;

@@ -341,7 +341,7 @@ describe("code blocks", () => {
       "1. item\n\n    ```js\n    code\n    ```\n",
       "1. item\n  cont\n    ```js\n    code\n    ```\n",
       "1. item\n" +
-        Array.from({ length: 220 }, (_, index) => `  continuation ${index}`).join("\n") +
+        Array.from({ length: 1_100 }, (_, index) => `  continuation ${index}`).join("\n") +
         "\n    ```\n    x\n    ```\n",
     ]) {
       const state = createEditorState({ doc });
