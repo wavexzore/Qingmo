@@ -330,14 +330,14 @@ function computeFormatState(state: EditorState): FormatState {
   const ranges = state.selection.ranges;
   const firstLine = Math.min(...ranges.map((range) => state.doc.lineAt(range.from).number));
   const lastLine = Math.max(...ranges.map((range) => state.doc.lineAt(range.to).number));
-  // One parse for every range/probe; cold 100-cursor reads used to replay the
-  // 8 ms slice against the same prefix until each range timed out.
+  // One parse for protection and every probe; cold 100-cursor reads used to
+  // replay the 8 ms slice against the same prefix until each range timed out.
   const sharedTree = hasInlineHints(state)
     ? treeAt(state, Math.max(...ranges.map((range) => Math.min(range.head + 1, state.doc.length))))
     : null;
   // Block state ignores fence content; inline marks may still exist there.
-  const guarded = protectedLines(state, firstLine, lastLine);
-  const inlineGuarded = protectedLines(state, firstLine, lastLine, true);
+  const guarded = protectedLines(state, firstLine, lastLine, false, sharedTree ?? undefined);
+  const inlineGuarded = protectedLines(state, firstLine, lastLine, true, sharedTree ?? undefined);
   const inlineValues: Record<InlineFormat, ("on" | "off" | "mixed")[]> = {
     bold: [],
     italic: [],

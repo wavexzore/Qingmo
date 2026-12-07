@@ -19,10 +19,22 @@ interface LineSets {
 
 const lineCache = new WeakMap<Text, LineSets>();
 const hintCache = new WeakMap<Text, boolean>();
+const structuralHintCache = new WeakMap<Text, boolean>();
 
 const INLINE_HINT = /[\\*_~=`[\]<>]/;
 
 /** Whether the document contains anything an inline format could touch. */
+/** Table/HTML/code markers that make a syntax-tree scan worthwhile. */
+const STRUCTURAL_HINT = /\||<|%|^(?: {4}|\t)/m;
+
+function hasStructuralHints(state: EditorState): boolean {
+  const cached = structuralHintCache.get(state.doc);
+  if (cached !== undefined) return cached;
+  const value = STRUCTURAL_HINT.test(state.doc.toString());
+  structuralHintCache.set(state.doc, value);
+  return value;
+}
+
 export function hasInlineHints(state: EditorState): boolean {
   const cached = hintCache.get(state.doc);
   if (cached !== undefined) return cached;
@@ -128,11 +140,20 @@ export function protectedLines(
   if (frontMatter) addRange(frontMatter);
 
   const endPos = state.doc.line(Math.max(1, Math.min(last, state.doc.lines))).to;
-  const tree =
+  // Enough for the selected span, capped like `treeAt`; 50 ms cannot cover a
+  // multi-megabyte select-all and would leave every table unguarded.
+  const needsTree = hasStructuralHints(state);
+  let tree =
     providedTree && providedTree.length >= endPos
       ? providedTree
-      : (ensureSyntaxTree(state, endPos, 50) ?? syntaxTree(state));
-  if (tree.length >= endPos) {
+      : needsTree
+        ? (ensureSyntaxTree(state, endPos, Math.min(4_000, Math.max(50, endPos / 32))) ??
+          syntaxTree(state))
+        : null;
+  for (let round = 0; tree && round < 2 && tree.length < endPos; round += 1) {
+    tree = ensureSyntaxTree(state, endPos, 1_000) ?? tree;
+  }
+  if (tree && tree.length > 0) {
     tree.iterate({
       from: 0,
       to: endPos,
@@ -148,6 +169,11 @@ export function protectedLines(
         return false;
       },
     });
+  }
+  if (tree && tree.length < endPos) {
+    // Still truncated: leave the unparsed tail untouched rather than risk
+    // prefixing table/HTML lines we cannot see.
+    addRange({ from: Math.max(0, tree.length), to: state.doc.length });
   }
 
   const blocks = delimiterLines(state.doc);

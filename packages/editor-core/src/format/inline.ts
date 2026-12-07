@@ -484,7 +484,12 @@ function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boo
   const ranges = state.selection.ranges;
   const firstLine = Math.min(...ranges.map((range) => state.doc.lineAt(range.from).number));
   const lastLine = Math.max(...ranges.map((range) => state.doc.lineAt(range.to).number));
-  const guarded = protectedLines(state, firstLine, lastLine, true);
+  const plainDoc = !hasInlineHints(state);
+  const maxTarget = Math.max(
+    ...ranges.map((range) => (range.empty ? Math.min(range.head + 1, state.doc.length) : range.to)),
+  );
+  const sharedTree = plainDoc ? null : treeAt(state, maxTarget);
+  const guarded = protectedLines(state, firstLine, lastLine, true, sharedTree ?? undefined);
   // Whole selection inside a table/frontmatter/widget: nothing to parse.
   if (guarded.size === lastLine - firstLine + 1) {
     return {
@@ -495,13 +500,7 @@ function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boo
       anyChanges: false,
     };
   }
-  // One parse for every range and for the per-line buckets. Cold multi-cursor
-  // used to re-parse from a short slice per range (100 cursors took 34 s).
-  const plainDoc = !hasInlineHints(state);
-  const maxTarget = Math.max(
-    ...ranges.map((range) => (range.empty ? Math.min(range.head + 1, state.doc.length) : range.to)),
-  );
-  const sharedTree = plainDoc ? null : treeAt(state, maxTarget);
+  // One parse per command, shared by protection, every range and the buckets.
   const produced: { segment: Segment; owner: number; empty: boolean; insert: boolean }[] = [];
   const plainOwners = new Set<number>();
   const indexes = new Map<number, NodeIndex>();
@@ -813,7 +812,12 @@ export function applyInlineUnwrapAll(state: EditorState): TransactionSpec | null
   const ranges = state.selection.ranges;
   const firstLine = Math.min(...ranges.map((range) => state.doc.lineAt(range.from).number));
   const lastLine = Math.max(...ranges.map((range) => state.doc.lineAt(range.to).number));
-  const guarded = protectedLines(state, firstLine, lastLine, true);
+  const plainDoc = !hasInlineHints(state);
+  const maxTarget = Math.max(
+    ...ranges.map((range) => (range.empty ? Math.min(range.head + 1, state.doc.length) : range.to)),
+  );
+  const sharedTree = plainDoc ? null : treeAt(state, maxTarget);
+  const guarded = protectedLines(state, firstLine, lastLine, true, sharedTree ?? undefined);
   if (!hasInlineHints(state)) return null;
   const last = Math.max(...ranges.map((range) => range.to));
   const tree = treeAt(state, last);
