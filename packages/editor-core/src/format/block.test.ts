@@ -237,6 +237,22 @@ describe("tables beyond the initial parse slice", () => {
   });
 });
 
+describe("six-digit selections", () => {
+  it("does not overflow the stack when pushing 150k changes", () => {
+    const doc = `| a | b |\n| - | - |\n\n${Array.from(
+      { length: 150_000 },
+      (_, index) => `paragraph ${index}`,
+    ).join("\n")}`;
+    const state = createEditorState({ doc, selection: { anchor: 0, head: doc.length } });
+    const spec = applyBlockFormat(state, "heading2");
+    expect(spec).not.toBeNull();
+    const lines = state.update(spec!).state.doc.toString().split("\n");
+    expect(lines.slice(0, 3)).toEqual(["| a | b |", "| - | - |", ""]);
+    expect(lines[3]).toBe("## paragraph 0");
+    expect(lines.at(-1)).toBe("## paragraph 149999");
+  }, 120_000);
+});
+
 describe("code blocks", () => {
   it("wraps every selected line in a fence", () => {
     expect(run("a\nb", 0, 3, "codeBlock")).toBe("```\na\nb\n```");

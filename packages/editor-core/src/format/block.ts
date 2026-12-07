@@ -37,6 +37,11 @@ const HEADING_LEVELS: Readonly<Record<string, 1 | 2 | 3 | 4 | 5 | 6>> = {
   heading6: 6,
 };
 
+/** `push(...arr)` overflows the stack on six-digit selections. */
+function pushAll<T>(target: T[], source: readonly T[]): void {
+  for (const item of source) target.push(item);
+}
+
 function deleteLine(doc: Text, number: number): Change {
   const line = doc.line(number);
   return { from: line.from, to: line.to < doc.length ? line.to + 1 : line.to, insert: "" };
@@ -211,8 +216,9 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
   const changes: Change[] = [];
 
   if (action === "paragraph" || action === "clear") {
-    changes.push(
-      ...rewritePrefixes(state, editable, (line) => {
+    pushAll(
+      changes,
+      rewritePrefixes(state, editable, (line) => {
         if (THEMATIC_BREAK.test(state.doc.line(line.number).text)) return line.prefix;
         const base =
           action === "clear"
@@ -234,8 +240,9 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
       headingLines.every(
         (line) => line.prefix.heading?.level === headingLevel || line.setext === headingLevel,
       );
-    changes.push(
-      ...rewritePrefixes(state, editable, (line) => {
+    pushAll(
+      changes,
+      rewritePrefixes(state, editable, (line) => {
         if (isBreak(line) || line.content.trim() === "") return line.prefix;
         const base = line.setext ? withoutHeading(line.prefix) : line.prefix;
         return allSame ? withoutHeading(base) : withHeading(base, headingLevel);
@@ -249,8 +256,9 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
     );
     const allQuoted =
       quoteLines.length > 0 && quoteLines.every((line) => line.prefix.quote.length > 0);
-    changes.push(
-      ...rewritePrefixes(state, editable, (line) => {
+    pushAll(
+      changes,
+      rewritePrefixes(state, editable, (line) => {
         if (line.content.trim() === "") {
           return allQuoted && line.prefix.quote.length > 0
             ? withoutQuote(line.prefix)
@@ -264,8 +272,9 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
       }),
     );
   } else if (action === "noList") {
-    changes.push(
-      ...rewritePrefixes(state, editable, (line) => {
+    pushAll(
+      changes,
+      rewritePrefixes(state, editable, (line) => {
         if (line.content.trim() === "") return line.prefix;
         if (THEMATIC_BREAK.test(state.doc.line(line.number).text)) return line.prefix;
         const base = line.setext
@@ -281,8 +290,9 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
       listLines.length > 0 && listLines.every((line) => line.prefix.list?.kind === "ul");
     const allTask =
       listLines.length > 0 && listLines.every((line) => line.prefix.list?.kind === "task");
-    changes.push(
-      ...rewritePrefixes(state, editable, (line) => {
+    pushAll(
+      changes,
+      rewritePrefixes(state, editable, (line) => {
         if (line.content.trim() === "") return line.prefix;
         if (THEMATIC_BREAK.test(state.doc.line(line.number).text)) return line.prefix;
         const base = line.setext
@@ -301,8 +311,9 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
     const allOl =
       listLines.length > 0 && listLines.every((line) => line.prefix.list?.kind === "ol");
     let counter = 1;
-    changes.push(
-      ...rewritePrefixes(state, editable, (line) => {
+    pushAll(
+      changes,
+      rewritePrefixes(state, editable, (line) => {
         const base = line.setext
           ? withHeading(withoutHeading(line.prefix), line.setext)
           : line.prefix;
@@ -320,7 +331,7 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
     );
   }
 
-  changes.push(...[...deleted].map((number) => deleteLine(state.doc, number)));
+  for (const number of deleted) changes.push(deleteLine(state.doc, number));
 
   if (changes.length === 0) return null;
   changes.sort((a, b) => a.from - b.from || a.to - b.to);
