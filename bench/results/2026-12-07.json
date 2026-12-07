@@ -1,7 +1,7 @@
 {
   "task": "T-017",
-  "capturedAt": "2026-12-07T06:09:41.164Z",
-  "commit": "2ef8128-dirty",
+  "capturedAt": "2026-12-07T06:35:06.478Z",
+  "commit": "767d845-dirty",
   "environment": {
     "platform": "darwin arm64",
     "release": "25.1.0",
@@ -27,73 +27,73 @@
       "open_ms": {
         "summary": {
           "count": 20,
-          "min": 0.807,
-          "p50": 0.957,
-          "p95": 1.902,
-          "max": 4.285,
-          "mean": 1.224
+          "min": 0.916,
+          "p50": 1.227,
+          "p95": 2.325,
+          "max": 4.541,
+          "mean": 1.492
         },
         "source": "EditorSession.create -> createEditorState (fake IPC payload)"
       },
       "ipc_copy_ms": {
         "summary": {
           "count": 20,
-          "min": 0.025,
-          "p50": 0.028,
-          "p95": 0.042,
-          "max": 0.044,
-          "mean": 0.031
+          "min": 0.019,
+          "p50": 0.029,
+          "p95": 0.044,
+          "max": 0.047,
+          "mean": 0.029
         },
         "source": "JSON round-trip of FilePayload; proxy, not the Tauri transport"
       },
       "decorate_ms": {
         "summary": {
           "count": 20,
-          "min": 0.231,
-          "p50": 0.332,
-          "p95": 0.73,
-          "max": 3.036,
-          "mean": 0.529
+          "min": 0.227,
+          "p50": 0.459,
+          "p95": 1.29,
+          "max": 5.001,
+          "mean": 0.765
         },
         "skipped": false,
         "skipReason": null,
         "specs": 161,
         "viewportLines": 80,
-        "viewMountMs": 82.48895799999997,
+        "viewMountMs": 86.8175,
         "source": "ensureSyntaxTree(8ms) + buildLivePreviewDecorations"
       },
       "key_p95_ms": {
-        "value": 1.782,
-        "p50": 0.749,
+        "value": 1.61,
+        "p50": 0.841,
         "count": 80,
         "source": "EditorView.dispatch (real view, LP on)"
       },
       "save_ms": {
         "summary": {
           "count": 30,
-          "max": 13.928,
-          "mean": 10.819,
-          "min": 9.417,
-          "p50": 10.696,
-          "p95": 12.752
+          "max": 11.401,
+          "mean": 7.011,
+          "min": 4,
+          "p50": 5.283,
+          "p95": 10.604
         },
         "source": "AtomicWriter::write (real temp file, release build)"
       },
       "fake_save_ms": {
         "summary": {
           "count": 30,
-          "min": 0.068,
+          "min": 0.07,
           "p50": 0.072,
-          "p95": 0.091,
-          "max": 0.097,
+          "p95": 0.095,
+          "max": 0.1,
           "mean": 0.076
         },
         "readTextMs": {
           "count": 30,
           "min": 0.005,
           "p50": 0.005,
-          "p95": 0.03,
-          "max": 0.04,
+          "p95": 0.032,
+          "max": 0.037,
           "mean": 0.01
         },
         "source": "FakeIpc.documentWriteAtomic (encode + FNV hash + copy)"
@@ -103,7 +103,7 @@
         "source": "ps -o rss= after opening the file in the real Tauri app"
       },
       "node_peak_rss_mb": {
-        "value": 205.1,
+        "value": 190,
         "source": "process.resourceUsage().maxRSS"
       },
       "manual_tauri": {
@@ -139,74 +139,74 @@
       "open_ms": {
         "summary": {
           "count": 8,
-          "min": 2.932,
-          "p50": 6.159,
-          "p95": 50.245,
-          "max": 50.245,
-          "mean": 14.825
+          "min": 2.546,
+          "p50": 2.904,
+          "p95": 7.833,
+          "max": 7.833,
+          "mean": 4.077
         },
         "source": "EditorSession.create -> createEditorState (fake IPC payload)"
       },
       "ipc_copy_ms": {
         "summary": {
           "count": 8,
-          "min": 1.373,
-          "p50": 1.514,
-          "p95": 6.655,
-          "max": 6.655,
-          "mean": 2.536
+          "min": 1.325,
+          "p50": 1.366,
+          "p95": 2.781,
+          "max": 2.781,
+          "mean": 1.964
         },
         "source": "JSON round-trip of FilePayload; proxy, not the Tauri transport"
       },
       "decorate_ms": {
         "summary": {
           "count": 10,
-          "min": 0.247,
-          "p50": 0.301,
-          "p95": 1.17,
-          "max": 1.17,
-          "mean": 0.408
+          "min": 0.388,
+          "p50": 0.516,
+          "p95": 0.869,
+          "max": 0.869,
+          "mean": 0.606
         },
         "skipped": false,
         "skipReason": null,
-        "specs": 51,
+        "specs": 161,
         "viewportLines": 80,
-        "viewMountMs": 205.28266600000006,
+        "viewMountMs": 82.28312499999998,
         "source": "ensureSyntaxTree(8ms) + buildLivePreviewDecorations"
       },
       "key_p95_ms": {
-        "value": 5.782,
-        "p50": 1.318,
+        "value": 1.565,
+        "p50": 0.727,
         "count": 40,
         "source": "EditorView.dispatch (real view, LP on)"
       },
       "save_ms": {
         "summary": {
           "count": 12,
-          "max": 17.263,
-          "mean": 15.807,
-          "min": 14.127,
-          "p50": 15.777,
-          "p95": 17.263
+          "max": 11.292,
+          "mean": 10.584,
+          "min": 9.884,
+          "p50": 10.569,
+          "p95": 11.292
         },
         "source": "AtomicWriter::write (real temp file, release build)"
       },
       "fake_save_ms": {
         "summary": {
           "count": 12,
-          "min": 5.241,
-          "p50": 5.588,
-          "p95": 64.386,
-          "max": 64.386,
-          "mean": 13.072
+          "min": 6.77,
+          "p50": 7.053,
+          "p95": 12.845,
+          "max": 12.845,
+          "mean": 7.805
         },
         "readTextMs": {
           "count": 12,
-          "min": 0.382,
-          "p50": 0.391,
-          "p95": 4.207,
-          "max": 4.207,
-          "mean": 0.748
+          "min": 0.433,
+          "p50": 0.461,
+          "p95": 0.758,
+          "max": 0.758,
+          "mean": 0.492
         },
         "source": "FakeIpc.documentWriteAtomic (encode + FNV hash + copy)"
       },
@@ -215,7 +215,7 @@
         "source": "ps -o rss= after opening the file in the real Tauri app"
       },
       "node_peak_rss_mb": {
-        "value": 262.5,
+        "value": 263.6,
         "source": "process.resourceUsage().maxRSS"
       },
       "manual_tauri": {
@@ -264,29 +264,29 @@
       "open_ms": {
         "summary": {
           "count": 4,
-          "min": 20.844,
-          "p50": 24.404,
-          "p95": 34.669,
-          "max": 34.669,
-          "mean": 26.355
+          "min": 22.338,
+          "p50": 22.401,
+          "p95": 34.402,
+          "max": 34.402,
+          "mean": 27.042
         },
         "source": "EditorSession.create -> createEditorState (fake IPC payload)"
       },
       "ipc_copy_ms": {
         "summary": {
           "count": 4,
-          "min": 13.797,
-          "p50": 13.957,
-          "p95": 25.739,
-          "max": 25.739,
-          "mean": 17.837
+          "min": 21.647,
+          "p50": 21.756,
+          "p95": 23.384,
+          "max": 23.384,
+          "mean": 22.517
         },
         "source": "JSON round-trip of FilePayload; proxy, not the Tauri transport"
       },
       "decorate_ms": {
         "summary": {
           "count": 5,
-          "min": 0.003,
+          "min": 0.002,
           "p50": 0.003,
           "p95": 0.008,
           "max": 0.008,
@@ -300,38 +300,38 @@
         "source": "ensureSyntaxTree(8ms) + buildLivePreviewDecorations"
       },
       "key_p95_ms": {
-        "value": 0.883,
-        "p50": 0.359,
+        "value": 0.888,
+        "p50": 0.336,
         "count": 20,
         "source": "EditorState.update (LP off, no EditorView)"
       },
       "save_ms": {
         "summary": {
           "count": 5,
-          "max": 78.229,
-          "mean": 69.045,
-          "min": 65.204,
-          "p50": 66.694,
-          "p95": 78.229
+          "max": 66.475,
+          "mean": 62.767,
+          "min": 59.588,
+          "p50": 62.311,
+          "p95": 66.475
         },
         "source": "AtomicWriter::write (real temp file, release build)"
       },
       "fake_save_ms": {
         "summary": {
           "count": 5,
-          "min": 67.243,
-          "p50": 72.978,
-          "p95": 83.894,
-          "max": 83.894,
-          "mean": 74.766
+          "min": 67.074,
+          "p50": 67.455,
+          "p95": 81.507,
+          "max": 81.507,
+          "mean": 71.769
         },
         "readTextMs": {
           "count": 5,
-          "min": 5.106,
-          "p50": 5.328,
-          "p95": 6.721,
-          "max": 6.721,
-          "mean": 5.822
+          "min": 4.623,
+          "p50": 5.339,
+          "p95": 8.687,
+          "max": 8.687,
+          "mean": 6.24
         },
         "source": "FakeIpc.documentWriteAtomic (encode + FNV hash + copy)"
       },
@@ -340,7 +340,7 @@
         "source": "ps -o rss= after opening the file in the real Tauri app"
       },
       "node_peak_rss_mb": {
-        "value": 404.8,
+        "value": 432.5,
         "source": "process.resourceUsage().maxRSS"
       },
       "manual_tauri": {
@@ -377,22 +377,22 @@
       "open_ms": {
         "summary": {
           "count": 3,
-          "min": 42.758,
-          "p50": 43.712,
-          "p95": 47.77,
-          "max": 47.77,
-          "mean": 44.746
+          "min": 41.692,
+          "p50": 48.139,
+          "p95": 51.84,
+          "max": 51.84,
+          "mean": 47.224
         },
         "source": "EditorSession.create -> createEditorState (fake IPC payload)"
       },
       "ipc_copy_ms": {
         "summary": {
           "count": 3,
-          "min": 22.208,
-          "p50": 22.959,
-          "p95": 23.736,
-          "max": 23.736,
-          "mean": 22.968
+          "min": 21.89,
+          "p50": 22.297,
+          "p95": 24.363,
+          "max": 24.363,
+          "mean": 22.85
         },
         "source": "JSON round-trip of FilePayload; proxy, not the Tauri transport"
       },
@@ -400,10 +400,10 @@
         "summary": {
           "count": 3,
           "min": 0.003,
-          "p50": 0.007,
+          "p50": 0.006,
           "p95": 0.01,
           "max": 0.01,
-          "mean": 0.007
+          "mean": 0.006
         },
         "skipped": true,
         "skipReason": "document exceeds PREVIEW_PARTIAL_MAX_UNITS",
@@ -413,38 +413,38 @@
         "source": "ensureSyntaxTree(8ms) + buildLivePreviewDecorations"
       },
       "key_p95_ms": {
-        "value": 1.886,
-        "p50": 0.345,
+        "value": 2.116,
+        "p50": 0.333,
         "count": 12,
         "source": "EditorState.update (LP off, no EditorView)"
       },
       "save_ms": {
         "summary": {
           "count": 3,
-          "max": 106.728,
-          "mean": 98.959,
-          "min": 92.033,
-          "p50": 98.117,
-          "p95": 106.728
+          "max": 94.932,
+          "mean": 92.636,
+          "min": 90.424,
+          "p50": 92.553,
+          "p95": 94.932
         },
         "source": "AtomicWriter::write (real temp file, release build)"
       },
       "fake_save_ms": {
         "summary": {
           "count": 3,
-          "min": 109.68,
-          "p50": 111.511,
-          "p95": 262.93,
-          "max": 262.93,
-          "mean": 161.374
+          "min": 108.167,
+          "p50": 109.931,
+          "p95": 122.014,
+          "max": 122.014,
+          "mean": 113.37
         },
         "readTextMs": {
           "count": 3,
-          "min": 6.924,
-          "p50": 7.031,
-          "p95": 9.031,
-          "max": 9.031,
-          "mean": 7.662
+          "min": 7.002,
+          "p50": 7.639,
+          "p95": 10.501,
+          "max": 10.501,
+          "mean": 8.381
         },
         "source": "FakeIpc.documentWriteAtomic (encode + FNV hash + copy)"
       },
@@ -453,7 +453,7 @@
         "source": "ps -o rss= after opening the file in the real Tauri app"
       },
       "node_peak_rss_mb": {
-        "value": 635.9,
+        "value": 619.6,
         "source": "process.resourceUsage().maxRSS"
       },
       "manual_tauri": {
@@ -489,60 +489,60 @@
       "shape": "markup-20k",
       "lines": 20000,
       "units": 428889,
-      "coldMs": 264.6041660000001,
-      "updateMs": 0.23662500000000364,
+      "coldMs": 265.5718340000001,
+      "updateMs": 0.2093750000003638,
       "summary": {
         "count": 5,
-        "min": 104.782,
-        "p50": 110.018,
-        "p95": 115.616,
-        "max": 115.616,
-        "mean": 109.566
+        "min": 110.735,
+        "p50": 112.068,
+        "p95": 125.355,
+        "max": 125.355,
+        "mean": 115.75
       }
     },
     {
       "shape": "pipes-10k",
       "lines": 10000,
       "units": 228889,
-      "coldMs": 440.77541599999995,
-      "updateMs": 0.062167000000044936,
+      "coldMs": 459.45295799999985,
+      "updateMs": 0.06887499999993452,
       "summary": {
         "count": 5,
-        "min": 52.639,
-        "p50": 53.22,
-        "p95": 56.459,
-        "max": 56.459,
-        "mean": 53.906
+        "min": 52.415,
+        "p50": 52.572,
+        "p95": 56.601,
+        "max": 56.601,
+        "mean": 53.367
       }
     },
     {
       "shape": "plain-20k",
       "lines": 20000,
       "units": 768889,
-      "coldMs": 132.31154200000003,
-      "updateMs": 0.16045899999994617,
+      "coldMs": 45.804040999999984,
+      "updateMs": 0.1548330000000533,
       "summary": {
         "count": 5,
-        "min": 21.959,
-        "p50": 22.705,
-        "p95": 23.663,
-        "max": 23.663,
-        "mean": 22.871
+        "min": 21.967,
+        "p50": 24.515,
+        "p95": 27.726,
+        "max": 27.726,
+        "mean": 24.833
       }
     },
     {
       "shape": "stress-plain-399k",
       "lines": 399000,
       "units": 4277889,
-      "coldMs": 1092.9804999999997,
-      "updateMs": 1.2464170000021113,
+      "coldMs": 649.4291670000002,
+      "updateMs": 0.9671249999992142,
       "summary": {
         "count": 5,
-        "min": 560.595,
-        "p50": 569.921,
-        "p95": 589.365,
-        "max": 589.365,
-        "mean": 571.443
+        "min": 586.966,
+        "p50": 618.378,
+        "p95": 652.917,
+        "max": 652.917,
+        "mean": 619.806
       }
     }
   ],
