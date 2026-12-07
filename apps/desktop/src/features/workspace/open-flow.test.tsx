@@ -595,7 +595,7 @@ describe("blank editor -> editor open flow", () => {
     const saved = await commandRegistry.execute("file.save");
     expect(saved.ok).toBe(false);
     if (!saved.ok) {
-      expect(saved.error.code).toBe("BUSY");
+      expect(saved.error.code).toBe("UNAVAILABLE");
     }
   });
 
@@ -613,7 +613,7 @@ describe("blank editor -> editor open flow", () => {
     const toggled = await commandRegistry.execute("view.toggleLivePreview");
     expect(toggled.ok).toBe(false);
     if (!toggled.ok) {
-      expect(toggled.error.code).toBe("BUSY");
+      expect(toggled.error.code).toBe("UNAVAILABLE");
     }
   }, 20_000);
 

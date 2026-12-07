@@ -309,6 +309,7 @@ export const errors = {
   PERMISSION_DENIED: "没有读取或写入该文件的权限。",
   READ_ONLY: "当前文档为只读，无法保存。",
   BUSY: "上一个操作尚未完成，请稍后再试。",
+  UNAVAILABLE: "当前状态不支持该操作。",
   IO: "读写文件时发生错误。",
   CANCELLED: "操作已取消。",
   UPDATE_CHECK_FAILED: "检查更新失败，请稍后重试。",

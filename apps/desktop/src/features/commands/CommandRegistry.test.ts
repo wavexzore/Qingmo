@@ -64,17 +64,17 @@ describe("CommandRegistry", () => {
     expect(registry.list()).toHaveLength(3);
   });
 
-  it("returns BUSY for unknown or unavailable commands", async () => {
+  it("returns UNAVAILABLE for unknown or unavailable commands", async () => {
     const registry = new CommandRegistry();
     expect(await registry.execute("missing")).toMatchObject({
       ok: false,
-      error: { code: "BUSY" },
+      error: { code: "UNAVAILABLE" },
     });
 
     registry.register(definition("editor.only", { when: () => false }));
     expect(await registry.execute("editor.only")).toMatchObject({
       ok: false,
-      error: { code: "BUSY" },
+      error: { code: "UNAVAILABLE" },
     });
   });
 

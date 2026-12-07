@@ -316,6 +316,7 @@ export const errors = {
   PERMISSION_DENIED: "You do not have permission to read or write this file.",
   READ_ONLY: "This document is read-only.",
   BUSY: "The previous operation is still running. Try again shortly.",
+  UNAVAILABLE: "This action is not available in the current state.",
   IO: "An error occurred while reading or writing the file.",
   CANCELLED: "The operation was cancelled.",
   UPDATE_CHECK_FAILED: "Could not check for updates. Try again later.",

@@ -166,7 +166,7 @@ describe("UpdateController", () => {
     await controller.check();
     await controller.download();
 
-    await expect(controller.install()).rejects.toMatchObject({ code: "BUSY" });
+    await expect(controller.install()).rejects.toMatchObject({ code: "UNAVAILABLE" });
 
     let release!: (value: { ok: boolean; state: "clean" }) => void;
     const pending = new Promise<{ ok: boolean; state: "clean" }>((resolve) => {

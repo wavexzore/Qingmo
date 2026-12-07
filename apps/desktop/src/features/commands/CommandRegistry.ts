@@ -31,7 +31,7 @@ export interface CommandDefinition {
   menu?: CommandMenuMetadata | undefined;
   /** Selection-toolbar projection metadata. */
   toolbar?: CommandToolbarMetadata | undefined;
-  /** Optional availability predicate; false yields a BUSY result. */
+  /** Optional availability predicate; false yields an UNAVAILABLE result. */
   when?: () => boolean;
   run: () => void | Promise<void>;
 }
@@ -129,10 +129,10 @@ export class CommandRegistry {
   async execute(id: string): Promise<Result<void, AppError>> {
     const command = this.commands.get(id);
     if (!command) {
-      return err({ code: "BUSY", message: `Unknown command: ${id}` });
+      return err({ code: "UNAVAILABLE", message: `Unknown command: ${id}` });
     }
     if (command.when && !command.when()) {
-      return err({ code: "BUSY", message: `Command is not available: ${id}` });
+      return err({ code: "UNAVAILABLE", message: `Command is not available: ${id}` });
     }
     if (this.running.has(id)) {
       return err({ code: "BUSY", message: `Command is already running: ${id}` });
