@@ -301,6 +301,20 @@ describe("code blocks", () => {
     }
   });
 
+  it("protects HTML block interiors and table lazy continuations", () => {
+    const html = "<div>\na\nb\nc\nd\ne\nf\n</div>\n\ntail\n";
+    const htmlState = createEditorState({ doc: html });
+    const htmlLine = htmlState.doc.line(4);
+    expect([...protectedLines(htmlState, 4, 4)]).toContain(4);
+    expect(run(html, htmlLine.from, htmlLine.to, "heading2")).toBeNull();
+
+    const table = "| a |\n| - |\nplain\n";
+    const tableState = createEditorState({ doc: table });
+    const tail = tableState.doc.line(3);
+    expect([...protectedLines(tableState, 3, 3)]).toContain(3);
+    expect(run(table, tail.from, tail.to, "heading2")).toBeNull();
+  });
+
   it("treats four-space and tab fences in a list as fences", () => {
     for (const doc of [
       "1. item\n    ```js\n    code\n    ```\n",

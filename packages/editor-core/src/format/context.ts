@@ -16,7 +16,7 @@ import { tocPreview } from "../live-preview/toc";
 import { treeAt } from "./inline";
 import { INLINE_NODE_NAMES, type InlineFormat } from "./markers";
 import { parseLinePrefix } from "./prefix";
-import { hasInlineHints, protectedLines } from "./protected";
+import { hasInlineHints, hasStructuralHints, protectedLines } from "./protected";
 import { formatLine, selectedLineNumbers, setextUnderlines, withUnderlinedHeading } from "./lines";
 
 export type FormatRegion =
@@ -332,9 +332,21 @@ function computeFormatState(state: EditorState): FormatState {
   const lastLine = Math.max(...ranges.map((range) => state.doc.lineAt(range.to).number));
   // One parse for protection and every probe; cold 100-cursor reads used to
   // replay the 8 ms slice against the same prefix until each range timed out.
-  const sharedTree = hasInlineHints(state)
-    ? treeAt(state, Math.max(...ranges.map((range) => Math.min(range.head + 1, state.doc.length))))
-    : null;
+  // Structural documents get the same tree so HTML/table probes see ancestors
+  // far above the caret; plain documents skip the parse entirely.
+  const hintFrom = state.doc.line(Math.max(1, firstLine - 100)).from;
+  const hintTo = state.doc.line(Math.min(state.doc.lines, lastLine + 100)).to;
+  const sharedTree =
+    hasInlineHints(state) || hasStructuralHints(state, hintFrom, hintTo)
+      ? treeAt(
+          state,
+          Math.max(
+            ...ranges.map((range) =>
+              Math.max(range.to, Math.min(range.head + 1, state.doc.length)),
+            ),
+          ),
+        )
+      : null;
   // Block state ignores fence content; inline marks may still exist there.
   const guarded = protectedLines(state, firstLine, lastLine, false, sharedTree ?? undefined);
   const inlineGuarded = protectedLines(state, firstLine, lastLine, true, sharedTree ?? undefined);

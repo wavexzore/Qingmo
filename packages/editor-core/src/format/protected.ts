@@ -19,19 +19,17 @@ interface LineSets {
 
 const lineCache = new WeakMap<Text, LineSets>();
 const hintCache = new WeakMap<Text, boolean>();
-const structuralHintCache = new WeakMap<Text, boolean>();
+const structuralHintCache = new WeakMap<Text, { from: number; to: number; value: boolean }>();
 
 const INLINE_HINT = /[\\*_~=`[\]<>]/;
 /** Table/HTML/code markers that make a syntax-tree scan worthwhile. */
 const STRUCTURAL_HINT = /\||<|%|^(?: {4}|\t)/m;
 
-function hasStructuralHints(state: EditorState, from: number, to: number): boolean {
+export function hasStructuralHints(state: EditorState, from: number, to: number): boolean {
   const cached = structuralHintCache.get(state.doc);
-  const whole = from === 0 && to === state.doc.length;
-  if (whole && cached !== undefined) return cached;
-  if (cached === false) return false;
+  if (cached && cached.from === from && cached.to === to) return cached.value;
   const value = STRUCTURAL_HINT.test(state.doc.sliceString(from, to));
-  if (whole) structuralHintCache.set(state.doc, value);
+  structuralHintCache.set(state.doc, { from, to, value });
   return value;
 }
 
@@ -208,8 +206,8 @@ export function protectedLines(
   // multi-megabyte select-all and would leave every table unguarded.
   // The tree only has to cover the selection: a table at the top of a long
   // document must not make a single tail command parse the whole file.
-  const hintFrom = state.doc.line(Math.max(1, first - 2)).from;
-  const hintTo = state.doc.line(Math.min(state.doc.lines, last + 2)).to;
+  const hintFrom = state.doc.line(Math.max(1, first - 100)).from;
+  const hintTo = state.doc.line(Math.min(state.doc.lines, last + 100)).to;
   const needsTree = hasStructuralHints(state, hintFrom, hintTo);
   let tree =
     providedTree && providedTree.length >= endPos
