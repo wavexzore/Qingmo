@@ -441,6 +441,14 @@ export function Menu({
                   if (openTimer.current) clearTimeout(openTimer.current);
                   openTimer.current = setTimeout(() => openSubmenu(entry, node), 120);
                 }}
+                onPointerLeave={() => {
+                  // Leaving before the delay must not open a menu the pointer
+                  // is no longer over.
+                  if (openTimer.current) {
+                    clearTimeout(openTimer.current);
+                    openTimer.current = null;
+                  }
+                }}
                 onFocus={() => setActiveIndex(index)}
                 onClick={(event) => {
                   if (entry.disabled) return;

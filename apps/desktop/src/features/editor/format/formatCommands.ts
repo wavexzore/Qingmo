@@ -6,6 +6,8 @@ import {
   detectFormatContext,
   isOpenableHref,
   openExternalLink,
+  parseLinePrefix,
+  protectedLines,
   readFormatState,
   type BlockAction,
   type FormatRegion,
@@ -20,8 +22,19 @@ import type { IpcPort } from "../../../lib/ipc/port";
 import { openContextMenuAtCaret } from "../contextMenuHandle";
 import type { EditorSession } from "../EditorSession";
 
+type MenuCommandId =
+  | `format.${InlineFormat}`
+  | `format.${BlockAction}`
+  | "format.link"
+  | "clipboard.cut"
+  | "clipboard.copy"
+  | "clipboard.paste"
+  | "clipboard.selectAll"
+  | "editor.openLink"
+  | "editor.copyLink";
+
 /** Menu projection metadata lives here only; components never duplicate it. */
-export const MENU_ACTIONS: Readonly<Record<string, CommandMenuMetadata>> = {
+export const MENU_ACTIONS: Readonly<Record<MenuCommandId, CommandMenuMetadata>> = {
   "clipboard.cut": { section: "clipboard", order: 1 },
   "clipboard.copy": { section: "clipboard", order: 2 },
   "clipboard.paste": { section: "clipboard", order: 3 },
@@ -91,25 +104,27 @@ export interface FormatCommandDeps {
  * per open, so the last (state, head) answer is cached instead of re-parsing
  * the context 26 times.
  */
-let regionCache: {
-  state: EditorSession["editorState"];
-  head: number;
-  region: FormatRegion;
-} | null = null;
+// Keyed by state, so two hosts (or a test that forgets cleanup) cannot hand
+// each other a stale region, and the last document is collectable.
+let regionCache = new WeakMap<
+  EditorSession["editorState"],
+  { head: number; region: FormatRegion }
+>();
 
 /** Drops the retained state when the owning command table goes away. */
 export function clearRegionCache(): void {
-  regionCache = null;
+  regionCache = new WeakMap();
 }
 
 function regionAt(session: EditorSession): FormatRegion | null {
   const view = session.attachedView;
   if (!view) return null;
   const head = view.state.selection.main.head;
-  if (regionCache?.state === view.state && regionCache.head === head) return regionCache.region;
+  const cached = regionCache.get(view.state);
+  if (cached && cached.head === head) return cached.region;
   try {
     const region = detectFormatContext(view.state, head, -1).region;
-    regionCache = { state: view.state, head, region };
+    regionCache.set(view.state, { head, region });
     return region;
   } catch {
     return null;
@@ -124,9 +139,30 @@ function editableRegion(session: EditorSession, readOnly: boolean): FormatRegion
   return regionAt(session);
 }
 
-function inEditableRegion(session: EditorSession, readOnly: boolean): boolean {
+function inEditableRegion(session: EditorSession, readOnly: boolean, inline: boolean): boolean {
   const region = editableRegion(session, readOnly);
-  return region === "prose" || region === "link";
+  if (region === "prose" || region === "link") return true;
+  if (readOnly || !session.attachedView) return false;
+  // The head may sit in a fence/table while the selection still covers prose;
+  // allow the command if any selected line is writable.
+  const view = session.attachedView;
+  const state = view.state;
+  for (const range of state.selection.ranges) {
+    const first = state.doc.lineAt(range.from).number;
+    const last = state.doc.lineAt(range.to).number;
+    const guarded = protectedLines(state, first, last, inline);
+    for (let number = first; number <= last; number += 1) {
+      if (guarded.has(number)) continue;
+      const line = state.doc.line(number);
+      const prefixEnd = line.from + parseLinePrefix(line.text).end;
+      // Fence content is plain text for inline commands; the delimiter lines
+      // are already filtered out above.
+      const candidate = detectFormatContext(state, Math.min(line.to, prefixEnd + 1), 1).region;
+      if (candidate === "prose" || candidate === "link") return true;
+      if (inline && candidate === "codeBlock") return true;
+    }
+  }
+  return false;
 }
 
 function selectedText(state: EditorSession["editorState"]): string {
@@ -184,7 +220,7 @@ export function buildFormatCommands({
       titleKey: `commands:format.${format}`,
       category: "commands:category.format",
       keybinding: INLINE_KEYS[format],
-      when: () => inEditableRegion(session, locked()),
+      when: () => inEditableRegion(session, locked(), true),
       menu: MENU_ACTIONS[`format.${format}`],
       toolbar: { group: "inline", order: INLINE_FORMATS.indexOf(format) + 1 },
       run: () => {
@@ -197,7 +233,7 @@ export function buildFormatCommands({
     id: "format.clear",
     titleKey: "commands:format.clear",
     category: "commands:category.format",
-    when: () => inEditableRegion(session, locked()),
+    when: () => inEditableRegion(session, locked(), true),
     menu: MENU_ACTIONS["format.clear"],
     toolbar: { group: "clear", order: 1 },
     run: () => {
@@ -221,7 +257,7 @@ export function buildFormatCommands({
           (command.action === "codeBlock" && region === "codeBlock")
         );
       },
-      menu: MENU_ACTIONS[command.id],
+      menu: MENU_ACTIONS[command.id as MenuCommandId],
       run: () => {
         session.edit((state) => applyFormatCommand(state, command.action));
       },
@@ -233,7 +269,7 @@ export function buildFormatCommands({
     titleKey: "commands:format.link",
     category: "commands:category.format",
     keybinding: "Mod+Alt+K",
-    when: () => inEditableRegion(session, locked()),
+    when: () => inEditableRegion(session, locked(), false),
     menu: MENU_ACTIONS["format.link"],
     toolbar: { group: "link", order: 1 },
     run: () => {
@@ -308,30 +344,27 @@ export function buildFormatCommands({
     run: async () => {
       const view = session.attachedView;
       if (!view) return;
-      const before = view.state;
-      let text = selectedText(before);
-      const copied = await writeClipboard(text, ipc);
-      view.focus();
-      if (!copied) {
-        pushToast(t("editor:contextMenu.clipboardError"));
-        return;
-      }
-      // The document or selection may change while the clipboard resolves;
-      // the clipboard must describe exactly what is about to be deleted.
-      if (!view.state.doc.eq(before.doc) || !view.state.selection.eq(before.selection)) {
-        text = selectedText(view.state);
+      // The selection may keep moving while the clipboard resolves (async IPC
+      // or navigator fallback). Retry until a snapshot survives one write;
+      // only then delete what the clipboard actually holds.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const before = view.state;
+        const text = selectedText(before);
         if (text === "") return;
         if (!(await writeClipboard(text, ipc))) {
           pushToast(t("editor:contextMenu.clipboardError"));
           return;
         }
         view.focus();
+        if (!view.state.doc.eq(before.doc) || !view.state.selection.eq(before.selection)) continue;
+        const applied = session.edit(() => ({
+          changes: deleteRanges(before).map((range) => ({ ...range, insert: "" })),
+          userEvent: "input.cut",
+        }));
+        if (!applied) pushToast(t("editor:contextMenu.clipboardError"));
+        return;
       }
-      const applied = session.edit((state) => ({
-        changes: deleteRanges(state).map((range) => ({ ...range, insert: "" })),
-        userEvent: "input.cut",
-      }));
-      if (!applied) pushToast(t("editor:contextMenu.clipboardError"));
+      pushToast(t("editor:contextMenu.clipboardError"));
     },
   });
 
@@ -374,11 +407,14 @@ export function buildFormatCommands({
         (total, range) => total + encodedBytes(live.doc.sliceString(range.from, range.to), format),
         0,
       );
-      const finalUnits = live.doc.length - replacedUnits + text.length;
+      // Every cursor inserts a full copy.
+      const finalUnits = live.doc.length - replacedUnits + text.length * ranges.length;
       const finalBytes =
         finalUnits * 6 <= MAX_DOCUMENT_BYTES
           ? finalUnits
-          : encodedBytes(live.doc.toString(), format) - replacedBytes + encodedBytes(text, format);
+          : encodedBytes(live.doc.toString(), format) -
+            replacedBytes +
+            encodedBytes(text, format) * ranges.length;
       if (finalBytes > MAX_DOCUMENT_BYTES) {
         pushToast(t("errors:FILE_TOO_LARGE"));
         return;

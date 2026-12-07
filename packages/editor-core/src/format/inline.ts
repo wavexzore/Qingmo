@@ -8,27 +8,13 @@ import {
 } from "@codemirror/state";
 import type { SyntaxNode, Tree } from "@lezer/common";
 
+import type { InlineFormat, InlineSpec } from "./markers";
+import { INLINE_SPECS } from "./markers";
 import { detectSetext, parseLinePrefix } from "./prefix";
-import type { InlineFormat } from "./context";
+import { hasInlineHints, protectedLines } from "./protected";
 
-export type { InlineFormat } from "./context";
-
-interface InlineSpec {
-  marker: string;
-  node: string;
-  mark: string;
-}
-
-const INLINE_SPECS: Readonly<Record<InlineFormat, InlineSpec>> = {
-  bold: { marker: "**", node: "StrongEmphasis", mark: "EmphasisMark" },
-  italic: { marker: "*", node: "Emphasis", mark: "EmphasisMark" },
-  strike: { marker: "~~", node: "Strikethrough", mark: "StrikethroughMark" },
-  inlineCode: { marker: "`", node: "InlineCode", mark: "CodeMark" },
-  highlight: { marker: "==", node: "Highlight", mark: "HighlightMark" },
-};
-
-/** Canonical toolbar/menu order; desktop projects it instead of mirroring it. */
-export const INLINE_FORMATS: readonly InlineFormat[] = Object.keys(INLINE_SPECS) as InlineFormat[];
+export type { InlineFormat } from "./markers";
+export { INLINE_FORMATS, INLINE_SPECS } from "./markers";
 
 const NODE_FORMATS: ReadonlyMap<string, InlineFormat> = new Map(
   (Object.entries(INLINE_SPECS) as [InlineFormat, InlineSpec][]).map(([format, spec]) => [
@@ -79,7 +65,7 @@ interface Prepared {
  * `upto`; pressing on continues from the parser's cached position. Only
  * formatted documents reach this path, so 250 ms per round is acceptable.
  */
-function treeAt(state: EditorState, upto: number): Tree {
+export function treeAt(state: EditorState, upto: number): Tree {
   // Scale the total budget with the target so a 4M document is not cut off
   // after 750ms, but stop as soon as the parser stops making progress.
   const deadline = Date.now() + Math.min(4_000, Math.max(250, Math.floor(upto / 32)));
@@ -95,13 +81,25 @@ function treeAt(state: EditorState, upto: number): Tree {
 function exactMarks(
   state: EditorState,
   tree: Tree,
+  index: NodeIndex | undefined,
   segment: Segment,
   format: InlineFormat,
 ): MarkRange | null {
   if (segment.from >= segment.to) return null;
   const spec = INLINE_SPECS[format];
   const { doc } = state;
-  let node: SyntaxNode | null = tree.resolveInner(segment.from, 1);
+  // The per-line bucket usually has the node already; resolve/parent walking
+  // is the fallback for merged ranges outside the owner's index.
+  let node: SyntaxNode | null =
+    (index &&
+      nodesFor(doc, index, segment).find(
+        (candidate) =>
+          candidate.name === spec.node &&
+          candidate.from <= segment.from &&
+          candidate.to >= segment.to,
+      )) ||
+    null;
+  if (!node) node = tree.resolveInner(segment.from, 1);
   while (node && (node.name !== spec.node || node.from > segment.from || node.to < segment.to)) {
     node = node.parent;
   }
@@ -211,12 +209,17 @@ interface NodeIndex {
   byLine: Map<number, SyntaxNode[]>;
 }
 
+const EMPTY_INDEX: NodeIndex = { byLine: new Map() };
+
 function buildNodeIndex(tree: Tree, doc: Text, from: number, to: number): NodeIndex {
   const byLine = new Map<number, SyntaxNode[]>();
   tree.iterate({
     from,
     to,
     enter(node) {
+      // Only inline marks are ever looked up; skipping Document/Paragraph
+      // stops a 399k-line paragraph from filling every line bucket.
+      if (!NODE_FORMATS.has(node.name)) return;
       const first = doc.lineAt(node.from).number;
       const last = doc.lineAt(Math.min(node.to, doc.length)).number;
       for (let number = first; number <= last; number += 1) {
@@ -326,7 +329,12 @@ function coveringMarks(
       marks.push({ from: child.from, to: child.to });
     }
     if (marks.length === 0 || contentFrom >= contentTo) continue;
-    if (contentFrom < segment.from || contentTo > segment.to) continue;
+    // Either the selection covers the whole content (toggle off a mark whose
+    // edges stick out) or the caret/word sits inside it (toggle off at a
+    // caret). Both keep the surviving text balanced; partial overlap does not.
+    const contained = contentFrom >= segment.from && contentTo <= segment.to;
+    const contains = contentFrom <= segment.from && contentTo >= segment.to;
+    if (!contained && !contains) continue;
     // Only marker characters may sit outside the node; other content means
     // the selection extends beyond it and should be wrapped, not toggled.
     const before = state.doc.sliceString(segment.from, Math.max(segment.from, node.from));
@@ -474,17 +482,49 @@ function caretTarget(
 
 function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boolean): Prepared {
   const ranges = state.selection.ranges;
+  const firstLine = Math.min(...ranges.map((range) => state.doc.lineAt(range.from).number));
+  const lastLine = Math.max(...ranges.map((range) => state.doc.lineAt(range.to).number));
+  const guarded = protectedLines(state, firstLine, lastLine, true);
+  // Whole selection inside a table/frontmatter/widget: nothing to parse.
+  if (guarded.size === lastLine - firstLine + 1) {
+    return {
+      items: [],
+      itemsByOwner: new Map(),
+      changesByOwner: new Map(),
+      allCovered: false,
+      anyChanges: false,
+    };
+  }
+  // One parse for every range and for the per-line buckets. Cold multi-cursor
+  // used to re-parse from a short slice per range (100 cursors took 34 s).
+  const plainDoc = !hasInlineHints(state);
+  const maxTarget = Math.max(
+    ...ranges.map((range) => (range.empty ? Math.min(range.head + 1, state.doc.length) : range.to)),
+  );
+  const sharedTree = plainDoc ? null : treeAt(state, maxTarget);
   const produced: { segment: Segment; owner: number; empty: boolean; insert: boolean }[] = [];
+  const plainOwners = new Set<number>();
   const indexes = new Map<number, NodeIndex>();
   const trees = new Map<number, Tree>();
   ranges.forEach((range, owner) => {
     if (range.empty) {
       const caret = Math.max(0, Math.min(range.head, state.doc.length));
       const line = state.doc.lineAt(caret);
+      if (guarded.has(line.number)) return;
       const prefixEnd = Math.min(line.from + parseLinePrefix(line.text).end, line.to);
       const clamped = Math.max(caret, prefixEnd);
       const word = state.wordAt(clamped);
       if (word && word.from >= line.from && word.to <= line.to) {
+        // The word path still needs a tree/index: the later toggle checks use
+        // them to notice that the word sits inside an existing mark.
+        const tree = sharedTree ?? syntaxTree(state);
+        trees.set(owner, tree);
+        if (plainDoc) {
+          plainOwners.add(owner);
+          indexes.set(owner, EMPTY_INDEX as NodeIndex);
+        } else {
+          indexes.set(owner, buildNodeIndex(tree, state.doc, word.from, word.to));
+        }
         produced.push({
           segment: { from: word.from, to: word.to },
           owner,
@@ -492,9 +532,16 @@ function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boo
           insert: false,
         });
       } else {
-        const tree = treeAt(state, Math.min(clamped + 1, state.doc.length));
+        const tree = sharedTree ?? syntaxTree(state);
         trees.set(owner, tree);
+        if (plainDoc) plainOwners.add(owner);
         const target = caretTarget(state, tree, clamped, format ?? "bold");
+        indexes.set(
+          owner,
+          plainDoc
+            ? (EMPTY_INDEX as NodeIndex)
+            : buildNodeIndex(tree, state.doc, target.segment.from, target.segment.to),
+        );
         produced.push({
           segment: target.segment,
           owner,
@@ -504,15 +551,35 @@ function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boo
       }
       return;
     }
-    // One parse and one node walk per range; the per-line functions then only
-    // look at the nodes binned for that line.
-    const tree = treeAt(state, range.to);
+    // A document without any inline hint character cannot contain a mark,
+    // link or escape anywhere, so the whole selection skips the tree. (A
+    // per-range check is not enough: a word inside `**bold words**` has no
+    // adjacent marker but must still toggle off.)
+    const plain = plainDoc;
+    const tree = sharedTree ?? syntaxTree(state);
     trees.set(owner, tree);
-    const index = buildNodeIndex(tree, state.doc, range.from, range.to);
+    const index = plain
+      ? (EMPTY_INDEX as NodeIndex)
+      : buildNodeIndex(tree, state.doc, range.from, range.to);
     indexes.set(owner, index);
-    for (const segment of segmentsForRange(state, range)) {
-      const expanded =
-        format && !unwrapAll ? expandSegment(state.doc, index, segment, format) : { ...segment };
+    if (plain) plainOwners.add(owner);
+    const __segs = segmentsForRange(state, range);
+    // A mark spanning the whole selected block expands every line segment to
+    // the same node. Reuse the previous span instead of re-walking the index
+    // for all 100k lines (that turned a 10-line mark into an O(n²) scan).
+    let span: Segment | null = null;
+    for (const segment of __segs) {
+      if (guarded.has(state.doc.lineAt(segment.from).number)) continue;
+      let expanded = segment;
+      if (format && !unwrapAll && !plain) {
+        if (span && segment.from >= span.from && segment.to <= span.to) {
+          expanded = span;
+        } else {
+          expanded = expandSegment(state.doc, index, segment, format);
+          span =
+            expanded.from === segment.from && expanded.to === segment.to ? null : { ...expanded };
+        }
+      }
       produced.push({ segment: expanded, owner, empty: false, insert: false });
     }
   });
@@ -548,17 +615,26 @@ function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boo
     let formatForItem = format;
     let marks: MarkRange | null = null;
     const stored = trees.get(entry.owner);
-    const tree =
-      stored && stored.length >= entry.segment.to ? stored : treeAt(state, entry.segment.to);
-    if (formatForItem) {
-      marks = exactMarks(state, tree, entry.segment, formatForItem);
-    } else {
-      for (const candidate of NODE_FORMATS.values()) {
-        const candidateMarks = exactMarks(state, tree, entry.segment, candidate);
-        if (candidateMarks) {
-          formatForItem = candidate;
-          marks = candidateMarks;
-          break;
+    const plain = plainOwners.has(entry.owner);
+    // Plain owners never need a parsed tree; reusing the shared (possibly
+    // empty) one avoids a `treeAt` call per line.
+    const tree = plain
+      ? (stored ?? syntaxTree(state))
+      : stored && stored.length >= entry.segment.to
+        ? stored
+        : treeAt(state, entry.segment.to);
+    const index = indexes.get(entry.owner);
+    if (!plain) {
+      if (formatForItem) {
+        marks = exactMarks(state, tree, index, entry.segment, formatForItem);
+      } else {
+        for (const candidate of NODE_FORMATS.values()) {
+          const candidateMarks = exactMarks(state, tree, index, entry.segment, candidate);
+          if (candidateMarks) {
+            formatForItem = candidate;
+            marks = candidateMarks;
+            break;
+          }
         }
       }
     }
@@ -566,8 +642,7 @@ function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boo
     let deletions: Segment[] = [];
     if (marks) {
       deletions = [...marks.opening, ...marks.closing];
-    } else if (formatForItem && !unwrapAll) {
-      const index = indexes.get(entry.owner);
+    } else if (formatForItem && !unwrapAll && !plain) {
       const edgeMarks = index ? coveringMarks(state, index, segment, formatForItem) : null;
       if (edgeMarks) {
         // Same shape as a full mark: empty open/close and only deletions.
@@ -736,7 +811,12 @@ export function applyInlineFormat(
 /** Removes every inline mark touched by the selection (used by clear). */
 export function applyInlineUnwrapAll(state: EditorState): TransactionSpec | null {
   const ranges = state.selection.ranges;
-  const tree = treeAt(state, state.doc.length);
+  const firstLine = Math.min(...ranges.map((range) => state.doc.lineAt(range.from).number));
+  const lastLine = Math.max(...ranges.map((range) => state.doc.lineAt(range.to).number));
+  const guarded = protectedLines(state, firstLine, lastLine, true);
+  if (!hasInlineHints(state)) return null;
+  const last = Math.max(...ranges.map((range) => range.to));
+  const tree = treeAt(state, last);
   const deletions: { from: number; to: number }[] = [];
 
   for (const range of ranges) {
@@ -744,6 +824,7 @@ export function applyInlineUnwrapAll(state: EditorState): TransactionSpec | null
       from: range.from,
       to: range.to,
       enter(node) {
+        if (guarded.has(state.doc.lineAt(node.from).number)) return;
         const format = NODE_FORMATS.get(node.name);
         if (!format) return;
         const spec = INLINE_SPECS[format];

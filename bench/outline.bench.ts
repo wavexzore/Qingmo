@@ -28,6 +28,7 @@ const SPECS: readonly BenchSpec[] = [
   { id: "BENCH-004", units: 200_000, headings: 5_000 },
   { id: "BENCH-005", units: 200_000, headings: 0 },
   { id: "BENCH-006", units: 200_000, headings: 100, details: 100 },
+  { id: "BENCH-007", units: 400_000, headings: 500 },
 ];
 
 /**

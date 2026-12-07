@@ -2,7 +2,6 @@ import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  isOpenableHref,
   readFormatState,
   INLINE_FORMATS,
   type FormatContext,
@@ -76,6 +75,7 @@ export function EditorContextMenu({
   const macLike = isMacLike();
 
   useEffect(() => session.onDocChanged(() => onClose("scroll")), [onClose, session]);
+  useEffect(() => session.onPayloadReplaced(() => onClose("scroll")), [onClose, session]);
 
   const view = session.attachedView;
   const formatState = useMemo(() => (view ? readFormatState(state) : null), [state, view]);
@@ -103,9 +103,6 @@ export function EditorContextMenu({
       const kind = command.menu?.kind;
       const inline = INLINE_IDS.has(command.id);
       const linkCommand = command.id === "editor.openLink" || command.id === "editor.copyLink";
-      const openable =
-        command.id !== "editor.openLink" ||
-        (context.link !== null && isOpenableHref(context.link.href));
       // Availability is owned by the command predicate (read-only safety,
       // region gate); the menu only adds projection conditions. Re-deriving
       // read-only here drifted from `when` and disabled read-only-safe link
@@ -115,8 +112,7 @@ export function EditorContextMenu({
         view !== null &&
         available &&
         (!inline || formatState.inlineAvailable) &&
-        (!linkCommand || formatState.link !== null) &&
-        openable;
+        (!linkCommand || formatState.link !== null);
       return {
         id: command.id,
         label: t(titleKeyFor(command, context)),
@@ -124,13 +120,11 @@ export function EditorContextMenu({
         ...(checked === undefined ? {} : { checked }),
         ...(command.keybinding ? { shortcut: formatKeybinding(command.keybinding, macLike) } : {}),
         disabled: !enabled,
-        onSelect: () => {
-          onClose("select");
-          void commandRegistry.execute(command.id).then((result) => {
-            if (!result.ok) {
-              toast.push(t(`errors:${result.error.code}`));
-            }
-          });
+        // The registry resolves with a Result; rethrow so `Menu` routes the
+        // failure through `onError` instead of it silently ending here.
+        onSelect: async () => {
+          const result = await commandRegistry.execute(command.id);
+          if (!result.ok) throw result.error;
         },
       };
     };
@@ -184,7 +178,7 @@ export function EditorContextMenu({
       for (const command of sectionCommands) result.push(toEntry(command));
     }
     return result;
-  }, [context, formatState, macLike, onClose, t, toast, view]);
+  }, [context, formatState, macLike, t, view]);
 
   if (!view) return null;
 

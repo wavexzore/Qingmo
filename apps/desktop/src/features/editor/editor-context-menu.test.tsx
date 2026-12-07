@@ -1,5 +1,5 @@
 import { EditorView } from "@codemirror/view";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { detectFormatContext } from "@qingmo/editor-core";
@@ -178,6 +178,18 @@ describe("EditorContextMenu", () => {
     const context = setup("hello\n", 0, 0);
     try {
       context.session.insertDocumentText("changed\n");
+      expect(context.onClose).toHaveBeenCalledWith("scroll");
+    } finally {
+      context.cleanup();
+    }
+  });
+
+  it("closes when a reload replaces the payload with identical text", () => {
+    const context = setup("hello\n", 0, 0);
+    try {
+      act(() => {
+        context.session.replacePayload(payload("hello\n"));
+      });
       expect(context.onClose).toHaveBeenCalledWith("scroll");
     } finally {
       context.cleanup();

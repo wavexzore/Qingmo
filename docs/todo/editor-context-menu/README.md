@@ -7,9 +7,9 @@
 > **功能分支：** `main`（方案阶段，未新建分支）
 > **优先级：** P1（编辑器核心写作体验）
 > **负责人：** Qingmo 维护者
-> **代码基线：** `main@01a58dcf951a573ea6bb88d657dbc0b179caa2f4`
-> **GitNexus 索引：** `01a58dc`，CLI `status = ✅ 已是最新`；MCP 进程缓存仍报 behind，影响结论以 CLI current 为准
-> **最新代码校准日期：** 2026-11-18
+> **代码基线：** `origin/main@01a58dcf` .. `9c2f0c8` + 工作区（R10）
+> **GitNexus 索引：** `9c2f0c8`，CLI `status = ✅ 已是最新`
+> **最新代码校准日期：** 2026-12-07
 > **文档状态：** v2.0，T-001 ~ T-011 完成，全部质量门通过
 > **VERDICT：** `PASS`
 
@@ -30,8 +30,8 @@ research_status: "pass"
 call_chain_status: "pass"
 code_calibration_status: "pass"
 decisions_status: "approved"
-last_verification_command: "pnpm ci:web && pnpm ci:rust && pnpm ci:generated；playwright 全量 167/167；ci:tauri 2/2；node prototype/check.mjs"
-last_updated: "2026-11-19T11:35:00+08:00"
+last_verification_command: "pnpm ci:web && pnpm ci:rust && pnpm ci:generated；playwright 全量 171/171；ci:tauri 2/2；node prototype/check.mjs"
+last_updated: "2026-12-07T14:20:00+08:00"
 resume_from:
   - "README.md#0-LLM-STATE每轮实施前必须读取"
   - "README.md#10-已确认问题q-001q-011"
@@ -405,4 +405,7 @@ pnpm ci:web && pnpm ci:rust && pnpm ci:generated
 | 2026-11-18T21:55:00+08:00 | 澄清字号/首字下沉非 Markdown，仅展示层；新增 NEXT-008 与原型边界说明 | OpenCode | `04 §5.12`、`03 §8` |
 | 2026-11-19 | 决定首字下沉/字号不纳入本轮，保持标准 Markdown；D-023、NEXT-008 记录 | 维护者 | `04 §2.4/§14` |
 | 2026-11-19 | 计划/原型一致性审计：下沉改为原型压测、H1 为生产大字号；修截图数、评审计数、T-000 步骤与 T-011 验收 | OpenCode | `01 T-000/T-011`、`02 E-016`、`05 R7` |
-| 2026-11-19T11:35 | T-001 ~ T-011 全部实施完成；单测 1083 条、Chromium E2E 9/9、真机 2/2、ci:web/ci:rust/ci:generated 全绿；VERDICT PASS | OpenCode | `02 §2-§6` |
+| 2026-11-19T11:35 | T-001 ~ T-011 全部实施完成；单测 1148 条、Chromium E2E 9/9、真机 2/2、ci:web/ci:rust/ci:generated 全绿；VERDICT PASS | OpenCode | `02 §2-§6` |
+| 2026-12-07 | R8 修复轮（`5d14bc2`）：半覆盖 mark、逐段解析排序、Setext/表格区域、子菜单键盘、z token、重载/只读拖图/粘贴静默丢失；全量门禁全绿 | OpenCode | `02 §R8` |
+| 2026-12-07 | R9 修复轮（`9c2f0c8`）：旧语法树与逐行二次方、混合围栏、编码字节与粘贴/剪切竞态、裸前缀/Setext 链接、空白行块切换、行内 mixed、子菜单右击、三份剪贴板与常量漂移；全量门禁全绿 | OpenCode | `02 §R9` |
+| 2026-12-07 | R10 修复轮：三层标记、跨围栏/表格/frontmatter 选区、含空行围栏、分隔线、剪切二次竞态、重载/焦点、双行内清单、`onError`；全量门禁全绿 | OpenCode | `02 §R10`、`05 R10` |

@@ -12,8 +12,8 @@ function percentile(samples: readonly number[], fraction: number): number {
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))] ?? 0;
 }
 
-/** Exactly 200k UTF-16 units, so the field reports `complete` once parsed. */
-function largeDocument(): string {
+/** Exactly `units` UTF-16 units, so the field reports `complete` once parsed. */
+function largeDocument(units = 200_000): string {
   const headings = Array.from({ length: HEADING_COUNT }, (_, index) => `## Section ${index}`).join(
     "\n\n",
   );
@@ -21,12 +21,12 @@ function largeDocument(): string {
   const paragraph = "bounded outline performance paragraph line";
   let text = tail;
   let index = 0;
-  while (text.length + paragraph.length + 2 <= 200_000) {
+  while (text.length + paragraph.length + 2 <= units) {
     text += `${paragraph} ${index}\n\n`;
     index += 1;
   }
-  if (text.length < 200_000) {
-    text += "x".repeat(200_000 - text.length);
+  if (text.length < units) {
+    text += "x".repeat(units - text.length);
   }
   return text;
 }
@@ -161,6 +161,37 @@ test.describe("outline performance", () => {
     );
     expect(result.longTasks.filter((entry) => entry.duration > 50)).toEqual([]);
     expect(result.maxFrameGap).toBeLessThan(250);
+    await expect(panel(page)).toHaveAttribute("data-outline-total", "500");
+  });
+
+  test("E2E-018: 400k document still reaches complete without a long typing task", async ({
+    page,
+  }) => {
+    await openApp(page, [{ path: PERF_PATH, text: largeDocument(400_000) }]);
+    await openSeededFile(page, "outline-perf.md");
+
+    const elapsed = await page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const started = performance.now();
+          window.__QINGMO_E2E__?.emitMenuAction("view.toggleOutline");
+          const check = () => {
+            const element = document.querySelector<HTMLElement>('[data-testid="outline-panel"]');
+            if (element?.getAttribute("data-outline-status") === "complete") {
+              resolve(performance.now() - started);
+              return;
+            }
+            requestAnimationFrame(check);
+          };
+          requestAnimationFrame(check);
+        }),
+    );
+    console.log(`outline 400k open: ${elapsed.toFixed(1)}ms`);
+    expect(elapsed).toBeLessThan(600);
+
+    await editorContent(page).click();
+    await page.keyboard.type("abcdefghij", { delay: 15 });
+    await page.waitForTimeout(400);
     await expect(panel(page)).toHaveAttribute("data-outline-total", "500");
   });
 

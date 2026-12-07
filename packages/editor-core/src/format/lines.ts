@@ -1,4 +1,4 @@
-import type { EditorState } from "@codemirror/state";
+import type { EditorState, Line } from "@codemirror/state";
 
 import { detectSetext, parseLinePrefix, type ParsedLinePrefix } from "./prefix";
 
@@ -9,6 +9,7 @@ import { detectSetext, parseLinePrefix, type ParsedLinePrefix } from "./prefix";
  */
 export interface FormatLine {
   number: number;
+  line: Line;
   prefix: ParsedLinePrefix;
   content: string;
   setext: 1 | 2 | null;
@@ -24,12 +25,18 @@ export function selectedLineNumbers(state: EditorState, from: number, to: number
   return numbers;
 }
 
+/** Cheap pre-check; only a `=`/`---` next line can be a Setext underline. */
+const POSSIBLE_UNDERLINE = /^[ \t>]*(?:=+|-{3,})[ \t]*$/;
+
 export function formatLine(state: EditorState, number: number): FormatLine {
   const line = state.doc.line(number);
   const prefix = parseLinePrefix(line.text);
   const content = line.text.slice(prefix.end);
-  const setext = detectSetext(state.doc, number, content, prefix.heading !== null)?.level ?? null;
-  return { number, prefix, content, setext };
+  const next = number < state.doc.lines ? state.doc.line(number + 1).text : "";
+  const setext = POSSIBLE_UNDERLINE.test(next)
+    ? (detectSetext(state.doc, number, content, prefix.heading !== null)?.level ?? null)
+    : null;
+  return { number, line, prefix, content, setext };
 }
 
 export function readFormatLines(state: EditorState): FormatLine[] {

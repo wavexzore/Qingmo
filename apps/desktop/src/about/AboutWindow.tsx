@@ -108,15 +108,7 @@ export function AboutWindow({ about, updates }: AboutWindowProps) {
       build: info.build,
       platform: info.platform,
     });
-    try {
-      if (await writeClipboard(value)) {
-        showToast(t("about:toast.copied"));
-      } else {
-        showToast(t("about:toast.copyFailed"));
-      }
-    } catch {
-      showToast(t("about:toast.copyFailed"));
-    }
+    showToast(t(`about:toast.${(await writeClipboard(value)) ? "copied" : "copyFailed"}`));
   }, [info, showToast, t]);
 
   const handleOpenLink = useCallback(

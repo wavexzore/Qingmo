@@ -110,19 +110,17 @@ export function EditorContextSurface({
     [session],
   );
 
-  const openAt = (
-    x: number,
-    y: number,
-    context: FormatContext,
-    state: OpenState["state"],
-  ): void => {
-    if (openRef.current) close();
-    const next = { x, y, context, state };
-    openRef.current = next;
-    setOpen(next);
-  };
+  const openAt = useCallback(
+    (x: number, y: number, context: FormatContext, state: OpenState["state"]): void => {
+      if (openRef.current) close();
+      const next = { x, y, context, state };
+      openRef.current = next;
+      setOpen(next);
+    },
+    [close],
+  );
 
-  const caretAnchor = (view: EditorView, pos: number): { x: number; y: number } => {
+  const caretAnchor = useCallback((view: EditorView, pos: number): { x: number; y: number } => {
     try {
       const rect = view.coordsAtPos(pos);
       if (rect) return { x: rect.left, y: rect.bottom + 2 };
@@ -131,9 +129,9 @@ export function EditorContextSurface({
     }
     const wrapper = wrapperRef.current?.getBoundingClientRect();
     return { x: (wrapper?.left ?? 0) + 2, y: (wrapper?.top ?? 0) + 2 };
-  };
+  }, []);
 
-  const openAtCaret = (): boolean => {
+  const openAtCaret = useCallback((): boolean => {
     const view = session.attachedView;
     if (!view) return false;
     const pos = view.state.selection.main.head;
@@ -147,12 +145,12 @@ export function EditorContextSurface({
     const anchor = caretAnchor(view, pos);
     openAt(anchor.x, anchor.y, context, view.state);
     return true;
-  };
+  }, [caretAnchor, openAt, session]);
 
   useEffect(() => {
     setContextMenuHandle(openAtCaret);
     return () => clearContextMenuHandle(openAtCaret);
-  });
+  }, [openAtCaret]);
 
   // A fresh session (⌘O, session swap) invalidates anchor, context and the
   // checked snapshot; the surface is not remounted, so drop the menu here.

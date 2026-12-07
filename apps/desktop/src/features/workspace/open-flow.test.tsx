@@ -15,6 +15,7 @@ import { FakeLogPort } from "../../lib/log/fake";
 import { FakeUpdatePort } from "../../lib/update/fake";
 import { THEME_STORAGE_KEY, uiStore } from "../../stores/uiStore";
 import { commandRegistry } from "../commands/CommandRegistry";
+import { MENU_ACTIONS } from "../editor/format/formatCommands";
 import { DocumentSessionProvider, useDocumentSession } from "../editor/DocumentSessionContext";
 import type { EditorSession } from "../editor/EditorSession";
 import { sidebarDockStore } from "./sidebarDockStore";
@@ -549,6 +550,11 @@ describe("blank editor -> editor open flow", () => {
     expect(await screen.findByRole("dialog", { name: "命令面板" })).toBeInTheDocument();
     const options = screen.getAllByRole("option");
     expect(options.length).toBeGreaterThanOrEqual(27);
+    const paletteIds = options.map((option) => option.getAttribute("data-command-id"));
+    const linkOnly = new Set(["editor.openLink", "editor.copyLink"]);
+    for (const id of Object.keys(MENU_ACTIONS)) {
+      if (!linkOnly.has(id)) expect(paletteIds).toContain(id);
+    }
     expect(options.map((option) => option.textContent)).toEqual(
       expect.arrayContaining([
         expect.stringContaining("新建文件"),

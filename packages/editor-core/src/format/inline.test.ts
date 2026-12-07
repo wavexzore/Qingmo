@@ -22,11 +22,15 @@ function runRanges(
   ranges: [number, number][],
   format: Parameters<typeof applyInlineFormat>[1],
 ): string | null {
-  const state = EditorState.create({
+  // Use the real markdown state; a bare EditorState has no syntax tree and
+  // every unwrap case would silently pass through the "wrap" path.
+  const base = createEditorState({
     doc,
-    selection: EditorSelection.create(ranges.map(([from, to]) => EditorSelection.range(from, to))),
-    extensions: [EditorState.allowMultipleSelections.of(true)],
+    extraExtensions: [EditorState.allowMultipleSelections.of(true)],
   });
+  const state = base.update({
+    selection: EditorSelection.create(ranges.map(([from, to]) => EditorSelection.range(from, to))),
+  }).state;
   const spec = applyInlineFormat(state, format);
   return spec ? state.update(spec).state.doc.toString() : null;
 }
@@ -82,6 +86,13 @@ describe("applyInlineFormat wrapping", () => {
 
   it("re-wraps a half-covered opening marker instead of escaping it", () => {
     expect(run("plain **bold**", { anchor: 0, head: 8 }, "bold")?.text).toBe("**plain bold**");
+  });
+
+  it("toggles a phrase inside a mark even without adjacent markers", () => {
+    expect(run("**bold words**", { anchor: 6, head: 9 }, "bold")?.text).toBe("bold words");
+    expect(run("**line a\nline b\nline c**", { anchor: 9, head: 16 }, "bold")?.text).toBe(
+      "line a\nline b\nline c",
+    );
   });
 
   it("re-wraps a mark that spans lines once", () => {
@@ -141,6 +152,17 @@ describe("applyInlineFormat wrapping", () => {
     }
   });
 
+  it("toggles a caret inside three-layer markers instead of stacking more", () => {
+    expect(run("***x***", { anchor: 3, head: 3 }, "italic")?.text).toBe("**x**");
+    expect(run("***x***", { anchor: 2, head: 2 }, "italic")?.text).toBe("**x**");
+    // A second press restores the italic instead of growing the run forever.
+    const once = run("***x***", { anchor: 3, head: 3 }, "italic")!;
+    const twice = run(once.text, { anchor: 2, head: 2 }, "italic")!;
+    expect(twice.text).toBe("***x***");
+    expect(run("**x**", { anchor: 2, head: 2 }, "italic")?.text).toBe("***x***");
+    expect(run("***x***", { anchor: 3, head: 3 }, "bold")?.text).toBe("*x*");
+  });
+
   it("jumps over a marker run under an empty caret", () => {
     expect(run("**bold**", { anchor: 0, head: 0 }, "bold")?.text).toBe("bold");
     expect(run("**bold**", { anchor: 8, head: 8 }, "bold")?.text).toBe("bold");
@@ -188,6 +210,19 @@ describe("applyInlineFormat wrapping", () => {
         "bold",
       ),
     ).toBe("**abcde**f");
+  });
+
+  it("unwraps an existing mark on every cursor", () => {
+    expect(
+      runRanges(
+        "**a** and **b**",
+        [
+          [2, 3],
+          [12, 13],
+        ],
+        "bold",
+      ),
+    ).toBe("a and b");
   });
 
   it("keeps disjoint ranges independent", () => {
@@ -249,7 +284,67 @@ describe("applyInlineUnwrapAll", () => {
   });
 });
 
+describe("protected regions", () => {
+  it("leaves fences and their content alone on select-all", () => {
+    const doc = "**a**\n\n```sh\necho **hi**\n```\n";
+    const state = createEditorState({ doc });
+    const spec = applyInlineUnwrapAll(
+      state.update({ selection: EditorSelection.single(0, doc.length) }).state,
+    );
+    expect(spec).not.toBeNull();
+    expect(state.update(spec!).state.doc.toString()).toBe("a\n\n```sh\necho **hi**\n```\n");
+  });
+
+  it("wraps prose and fence content but never the fence lines", () => {
+    const state = createEditorState({
+      doc: "para\n\n```\nx\n```",
+      selection: { anchor: 0, head: 14 },
+    });
+    const spec = applyInlineFormat(state, "bold");
+    expect(spec).not.toBeNull();
+    expect(state.update(spec!).state.doc.toString()).toBe("**para**\n\n```\n**x**\n```");
+  });
+
+  it("leaves tables and front matter alone", () => {
+    for (const doc of ["a\n\n| h |\n| - |\n| **x** |\n", "---\ntitle: x\n---\n\nbody\n"]) {
+      const state = createEditorState({ doc, selection: { anchor: 0, head: doc.length } });
+      const spec = applyInlineFormat(state, "bold");
+      expect(spec).not.toBeNull();
+      const out = state.update(spec!).state.doc.toString();
+      expect(out).not.toContain("**|");
+      expect(out).not.toContain("**---");
+    }
+  });
+});
+
 describe("large documents", () => {
+  it("shares one parse across many cursors", () => {
+    const doc = Array.from({ length: 20_000 }, (_, index) => `para ${index} words`).join("\n");
+    const base = createEditorState({
+      doc,
+      extraExtensions: [EditorState.allowMultipleSelections.of(true)],
+    });
+    const ranges = Array.from({ length: 100 }, (_, index) =>
+      EditorSelection.cursor(Math.floor((index / 100) * doc.length) + 3),
+    );
+    const state = base.update({ selection: EditorSelection.create(ranges) }).state;
+    const spec = applyInlineFormat(state, "bold");
+    expect(spec).not.toBeNull();
+    const out = state.update(spec!).state.doc.toString();
+    expect((out.match(/\*\*/g) ?? []).length).toBe(200);
+  });
+
+  it("expands one mark spanning thousands of lines without a per-line rescan", () => {
+    const doc = `**${Array.from({ length: 5_000 }, (_, index) => `line ${index}`).join("\n")}**`;
+    const state = createEditorState({ doc, selection: { anchor: 0, head: doc.length } });
+    const spec = applyInlineFormat(state, "bold");
+    expect(spec).not.toBeNull();
+    const out = state.update(spec!).state.doc.toString();
+    expect(out.startsWith("line 0\nline 1")).toBe(true);
+    expect(out.endsWith("line 4999")).toBe(true);
+    expect(out).not.toContain("*");
+  });
+
   it("clears marks across a 300k document that is not fully parsed yet", () => {
     const text = "## **b** and `c`\n\n".repeat(16_667);
     expect(text.length).toBeGreaterThan(300_000);

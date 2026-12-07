@@ -19,7 +19,7 @@
     "@qingmo/shared": "workspace:*",
     "@qingmo/ui": "workspace:*",
     "@tauri-apps/api": "2.12.4",
-    "@tauri-apps/plugin-clipboard-manager": "2",
+    "@tauri-apps/plugin-clipboard-manager": "2.5.0",
     "i18next": "26.5.11",
     "mermaid": "^12.2.0",
     "react": "19.3.1",

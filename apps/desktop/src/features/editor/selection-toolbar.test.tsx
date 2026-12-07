@@ -384,6 +384,43 @@ describe("selection toolbar interactions", () => {
     }
   });
 
+  it("closes when the payload is replaced by a reload", async () => {
+    const context = setup();
+    try {
+      select(context.view, 0, 5);
+      drag();
+      expect(screen.getByRole("toolbar")).toBeInTheDocument();
+
+      act(() => {
+        context.session.replacePayload(payload("new text"));
+      });
+      await flush();
+      expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+    } finally {
+      context.cleanup();
+    }
+  });
+
+  it("keeps focus in an external input on a read-only document", () => {
+    const context = setup("hello world", true);
+    const input = document.createElement("input");
+    document.body.append(input);
+    try {
+      select(context.view, 0, 5);
+      input.focus();
+      fireEvent.pointerDown(input, { button: 0 });
+      fireEvent.pointerUp(input, { button: 0 });
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(document.activeElement).toBe(input);
+      expect(screen.getByRole("toolbar")).toBeInTheDocument();
+    } finally {
+      input.remove();
+      context.cleanup();
+    }
+  });
+
   it("returns focus to the editor after a mouse click so typing continues", async () => {
     const context = setup("hello world");
     try {

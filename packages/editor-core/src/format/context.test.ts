@@ -180,6 +180,15 @@ describe("readFormatState", () => {
     expect(readFormatState(multiStateFor("**a**\nplain", [2, 9], 0)).inline.bold).toBe("mixed");
   });
 
+  it("ignores protected lines when merging block state", () => {
+    const doc = "# A\n\n```\n# inner\n```\n";
+    expect(readFormatState(stateFor(doc, { anchor: 0, head: doc.length }))).toMatchObject({
+      heading: 1,
+      list: "none",
+      quote: false,
+    });
+  });
+
   it("ignores quoted blank lines for heading and list state", () => {
     expect(readFormatState(stateFor("> # a\n> \n> # b", { anchor: 0, head: 12 }))).toMatchObject({
       heading: 1,

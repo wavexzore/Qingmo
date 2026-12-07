@@ -2,18 +2,15 @@ import { isolateHistory } from "@codemirror/commands";
 import type { EditorState, TransactionSpec } from "@codemirror/state";
 
 import { applyBlockFormat, type BlockAction } from "./block";
-import { applyInlineFormat, applyInlineUnwrapAll, applyLink, type InlineFormat } from "./inline";
+import {
+  applyInlineFormat,
+  applyInlineUnwrapAll,
+  applyLink,
+  INLINE_FORMATS,
+  type InlineFormat,
+} from "./inline";
 
 export { isolateHistory };
-
-/** Inline toggles that share the wrap/unwrap implementation. */
-export const INLINE_COMMANDS: readonly InlineFormat[] = [
-  "bold",
-  "italic",
-  "strike",
-  "highlight",
-  "inlineCode",
-];
 
 export type FormatCommand = InlineFormat | "link" | BlockAction;
 
@@ -27,7 +24,7 @@ export function applyFormatCommand(
 ): TransactionSpec | null {
   if (command === "link") return applyLink(state);
   if (command === "clear") return applyClearFormat(state);
-  if ((INLINE_COMMANDS as readonly string[]).includes(command)) {
+  if ((INLINE_FORMATS as readonly string[]).includes(command)) {
     return applyInlineFormat(state, command as InlineFormat);
   }
   return applyBlockFormat(state, command as BlockAction);

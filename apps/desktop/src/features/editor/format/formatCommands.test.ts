@@ -93,6 +93,19 @@ describe("format command table", () => {
     }
   });
 
+  it("projects exactly the registered menu metadata", () => {
+    const context = build();
+    try {
+      const menuIds = context.commands
+        .filter((command) => command.menu)
+        .map((command) => command.id)
+        .sort();
+      expect(menuIds).toEqual(Object.keys(MENU_ACTIONS).sort());
+    } finally {
+      context.cleanup();
+    }
+  });
+
   it("keeps every accelerator outside the CodeMirror and app reserved set", () => {
     const context = build();
     try {
@@ -205,6 +218,21 @@ describe("format command table", () => {
     }
   });
 
+  it("allows a command whose selection includes prose under a protected head", () => {
+    const doc = "text\n\n```\nx\n```";
+    const context = build(false, { text: doc, size: doc.length, textUnits: doc.length });
+    try {
+      context.view.dispatch({ selection: { anchor: 0, head: doc.length } });
+      const bold = context.commands.find((command) => command.id === "format.bold");
+      expect(bold?.when?.()).toBe(true);
+
+      context.view.dispatch({ selection: { anchor: 7 } });
+      expect(bold?.when?.()).toBe(false);
+    } finally {
+      context.cleanup();
+    }
+  });
+
   it("gates writes on the state read-only facet even when the snapshot is writable", () => {
     const context = build(false);
     try {
@@ -218,17 +246,23 @@ describe("format command table", () => {
     }
   });
 
-  it("keeps inline commands out of fenced code but lets codeBlock remove the fence", () => {
+  it("gates fence delimiters but keeps content writable for inline commands", () => {
     const context = build();
     try {
       const doc = "```\ncode\n```\n";
       context.view.dispatch({
         changes: { from: 0, to: context.view.state.doc.length, insert: doc },
-        selection: { anchor: 8 },
+        selection: { anchor: 2 },
       });
       const byId = new Map(context.commands.map((command) => [command.id, command]));
       expect(byId.get("format.bold")?.when?.()).toBe(false);
       expect(byId.get("format.clear")?.when?.()).toBe(false);
+      expect(byId.get("format.heading2")?.when?.()).toBe(false);
+      expect(byId.get("format.codeBlock")?.when?.()).toBe(true);
+
+      context.view.dispatch({ selection: { anchor: 6 } });
+      expect(byId.get("format.bold")?.when?.()).toBe(true);
+      expect(byId.get("format.clear")?.when?.()).toBe(true);
       expect(byId.get("format.heading2")?.when?.()).toBe(false);
       expect(byId.get("format.codeBlock")?.when?.()).toBe(true);
     } finally {
@@ -286,6 +320,47 @@ describe("format command table", () => {
       await running;
       expect(context.session.readText()).toBe("hello ");
       expect(context.ipc.clipboardText).toBe("world");
+    } finally {
+      context.cleanup();
+    }
+  });
+
+  it("re-copies when the selection moves again while the second write resolves", async () => {
+    const context = build(false, { text: "hello world", size: 11, textUnits: 11 });
+    try {
+      context.view.dispatch({ selection: { anchor: 0, head: 5 } });
+      context.ipc.setDelay(20);
+      const running = context.commands.find((command) => command.id === "clipboard.cut")?.run();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      context.view.dispatch({ selection: { anchor: 6, head: 11 } });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      context.view.dispatch({ selection: { anchor: 0, head: 3 } });
+      await running;
+      expect(context.ipc.clipboardText).toBe("hel");
+      expect(context.session.readText()).toBe("lo world");
+      expect(context.pushToast).not.toHaveBeenCalled();
+    } finally {
+      context.cleanup();
+    }
+  });
+
+  it("counts one inserted copy per cursor when checking the paste budget", async () => {
+    const doc = "a".repeat(100);
+    const context = build(false, { text: doc, size: 100, textUnits: 100 });
+    try {
+      context.view.dispatch({
+        effects: StateEffect.appendConfig.of(EditorState.allowMultipleSelections.of(true)),
+      });
+      context.view.dispatch({
+        selection: EditorSelection.create(
+          Array.from({ length: 100 }, (_, index) => EditorSelection.cursor(index)),
+        ),
+      });
+      expect(context.view.state.selection.ranges).toHaveLength(100);
+      context.ipc.setClipboard("x".repeat(200_000));
+      await context.commands.find((command) => command.id === "clipboard.paste")?.run();
+      expect(context.pushToast).toHaveBeenCalledWith("errors:FILE_TOO_LARGE");
+      expect(context.session.editorState.doc.length).toBe(100);
     } finally {
       context.cleanup();
     }

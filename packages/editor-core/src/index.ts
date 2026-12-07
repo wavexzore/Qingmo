@@ -155,6 +155,7 @@ export {
   type ParsedLinePrefix,
 } from "./format/prefix";
 export { applyBlockFormat, type BlockAction } from "./format/block";
+export { protectedLines } from "./format/protected";
 export {
   applyInlineFormat,
   applyInlineUnwrapAll,
@@ -164,7 +165,6 @@ export {
 export {
   applyClearFormat,
   applyFormatCommand,
-  INLINE_COMMANDS,
   isolateHistory,
   type FormatCommand,
 } from "./format/commands";

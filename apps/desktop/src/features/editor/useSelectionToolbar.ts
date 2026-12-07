@@ -87,10 +87,17 @@ export function useSelectionToolbar(session: EditorSession, menuOpen: boolean) {
       if (!view) return;
       if (view.composing || view.state.selection.ranges.every((range) => range.empty)) return;
       // Read-only contenteditable=false does not take focus from a click; pull
-      // it in so the toolbar keyboard contract still works.
+      // it in so the toolbar keyboard contract still works. An external input
+      // keeps its focus, otherwise typing there would be pulled back here.
       if (!view.hasFocus) {
+        const active = document.activeElement;
+        const external =
+          active instanceof Element &&
+          active !== document.body &&
+          !view.dom.contains(active) &&
+          active.matches("input, textarea, select, [contenteditable='true']");
         if (!view.state.readOnly) return;
-        view.focus();
+        if (!external) view.focus();
       }
       const head = view.state.selection.main.head;
       let context: FormatContext;
@@ -152,6 +159,8 @@ export function useSelectionToolbar(session: EditorSession, menuOpen: boolean) {
       }),
     [close, session],
   );
+
+  useEffect(() => session.onPayloadReplaced(close), [close, session]);
 
   useEffect(
     () =>

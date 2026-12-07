@@ -215,6 +215,7 @@ export class EditorSession {
   private readonly listeners = new Set<() => void>();
   private readonly statusListeners = new Set<() => void>();
   private readonly docChangedListeners = new Set<() => void>();
+  private readonly payloadReplacedListeners = new Set<() => void>();
   private readonly outlineListeners = new Set<() => void>();
   private readonly baseExtensions: readonly Extension[];
   private readonly customImageResolver: boolean;
@@ -545,6 +546,9 @@ export class EditorSession {
     for (const listener of [...this.listeners]) {
       listener();
     }
+    for (const listener of [...this.payloadReplacedListeners]) {
+      listener();
+    }
     this.flushStatus();
     this.flushOutlineNotify();
   }
@@ -826,13 +830,13 @@ export class EditorSession {
     if (this.disposed) {
       throw new Error("editor session is disposed");
     }
-    const state = this.currentState;
-    // Delegate so read-only, IME and undo isolation stay identical to every
-    // other write; this used to bypass all three.
-    this.edit({
+    // Delegates so read-only, IME and undo isolation stay identical to every
+    // other write. The builder recomputes the end during a deferred flush, so
+    // IME text inserted in between cannot leave a tail behind.
+    this.edit((state) => ({
       changes: { from: 0, to: state.doc.length, insert: markdown },
       selection: { anchor: 0 },
-    });
+    }));
   }
 
   /** SaveCoordinator subscribes here; the session never imports it. */
@@ -843,6 +847,21 @@ export class EditorSession {
     this.docChangedListeners.add(listener);
     return () => {
       this.docChangedListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Fires when `replacePayload` swaps the whole state (watcher reload or a
+   * read-only rerender). Unlike `onDocChanged` it also covers identical text,
+   * where the old rect/state object is still stale.
+   */
+  onPayloadReplaced(listener: () => void): () => void {
+    if (this.disposed) {
+      return () => undefined;
+    }
+    this.payloadReplacedListeners.add(listener);
+    return () => {
+      this.payloadReplacedListeners.delete(listener);
     };
   }
 

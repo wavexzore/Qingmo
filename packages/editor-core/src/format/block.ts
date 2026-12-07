@@ -16,6 +16,7 @@ import {
   type LinePrefix,
 } from "./prefix";
 import { readFormatLines, setextUnderlines, withUnderlinedHeading, type FormatLine } from "./lines";
+import { protectedLines } from "./protected";
 
 interface Change {
   from: number;
@@ -23,7 +24,9 @@ interface Change {
   insert: string;
 }
 
-const THEMATIC_BREAK = /^[ \t]*(?:-{3,}|\*{3,}|_{3,}|={3,})[ \t]*$/;
+// Markers may be separated by spaces (`* * *`), which `parseLinePrefix` would
+// otherwise strip as a list marker.
+const THEMATIC_BREAK = /^(?:[ \t]*[-*_][ \t]*){3,}$/;
 
 const HEADING_LEVELS: Readonly<Record<string, 1 | 2 | 3 | 4 | 5 | 6>> = {
   heading1: 1,
@@ -88,34 +91,58 @@ function mappedSelection(
 }
 
 function fenceRemoval(state: EditorState, lines: readonly FormatLine[]): TransactionSpec | null {
-  const first = state.doc.line(lines[0]?.number ?? 1);
-  const last = state.doc.line(lines[lines.length - 1]?.number ?? 1);
+  // A select-all drags along leading/trailing blank lines; they sit outside the
+  // fence and must not make the removal bail out (or be deleted).
+  let start = 0;
+  let end = lines.length - 1;
+  const blank = (line: FormatLine): boolean => state.doc.line(line.number).text.trim() === "";
+  while (start <= end && blank(lines[start]!)) start += 1;
+  while (end >= start && blank(lines[end]!)) end -= 1;
+  if (start > end) return null;
+  const first = state.doc.line(lines[start]!.number);
+  const last = state.doc.line(lines[end]!.number);
   // `ensureSyntaxTree` does not write the parsed tree back into the state;
   // reading `syntaxTree` here would inspect the pre-parse tree.
   let tree = ensureSyntaxTree(state, last.to, 50) ?? syntaxTree(state);
   for (let round = 0; round < 2 && tree.length < last.to; round += 1) {
     tree = ensureSyntaxTree(state, last.to, 50) ?? tree;
   }
-  let node: import("@lezer/common").SyntaxNode | null = tree.resolveInner(first.from, 1);
-  while (node && node.name !== "FencedCode") node = node.parent;
-  if (!node || node.from > first.from || node.to < last.to) return null;
+  // Walk to the first selected line that is an opening fence. A selection may
+  // start on prose (`- item`) before a list fence; those lines are not deleted.
+  let node: import("@lezer/common").SyntaxNode | null = null;
+  for (let index = start; index <= end && !node; index += 1) {
+    const line = state.doc.line(lines[index]!.number);
+    let candidate: import("@lezer/common").SyntaxNode | null = tree.resolveInner(
+      line.from + lines[index]!.prefix.end,
+      1,
+    );
+    while (candidate && candidate.name !== "FencedCode") candidate = candidate.parent;
+    if (candidate && candidate.to >= last.from) node = candidate;
+  }
+  if (!node) return null;
 
   const opening = state.doc.lineAt(node.from);
   const lastContent = state.doc.lineAt(Math.min(node.to, state.doc.length));
   // An unclosed fence has no closing line: the last content line must stay.
   // The closer also has to use the opener's character and run length, or
   // `~~~` above a content line starting with ``` is mistaken for the close.
-  const marker = opening.text.trimStart().charAt(0);
-  const run = opening.text.match(/^[`~]{3,}/)?.[0].length ?? 3;
-  const closed = new RegExp(`^[ \\t]*\\${marker}{${run},}[ \\t]*$`).test(lastContent.text);
+  const fence = /([`~])\1{2,}/.exec(opening.text);
+  const marker = fence?.[1] ?? "`";
+  const run = fence?.[0].length ?? 3;
+  const closed = new RegExp(`^(?:[ \\t]*>[ \\t]*)*[ \\t]*\\${marker}{${run},}[ \\t]*$`).test(
+    lastContent.text,
+  );
   const closing = closed ? lastContent : null;
   if (closing && opening.number === closing.number) return null;
+  // Unclosed fence after leading prose is better re-wrapped than removed:
+  // deleting the opener would also delete its info string.
+  if (!closing && opening.number !== first.number) return null;
   const deletions = [deleteLine(state.doc, opening.number)];
   if (closing) deletions.push(deleteLine(state.doc, closing.number));
   deletions.sort((a, b) => a.from - b.from);
   return {
     changes: deletions,
-    selection: mappedSelection(state, deletions, opening.from, lastContent.to),
+    selection: mappedSelection(state, deletions, first.from, last.to),
   };
 }
 
@@ -156,14 +183,24 @@ function fenceAddition(state: EditorState, lines: readonly FormatLine[]): Transa
  * rewritten; content, indentation and paragraph attributes stay untouched.
  */
 export function applyBlockFormat(state: EditorState, action: BlockAction): TransactionSpec | null {
-  const lines = withUnderlinedHeading(state, readFormatLines(state));
+  const selected = withUnderlinedHeading(state, readFormatLines(state));
+  if (selected.length === 0) return null;
+
+  if (action === "codeBlock") {
+    return fenceRemoval(state, selected) ?? fenceAddition(state, selected);
+  }
+
+  // Fenced code/table/frontmatter/math/widget lines own their prefixes; only
+  // ordinary prose lines may be rewritten.
+  const guarded = protectedLines(
+    state,
+    selected[0]?.number ?? 1,
+    selected[selected.length - 1]?.number ?? 1,
+  );
+  const lines = selected.filter((line) => !guarded.has(line.number));
   if (lines.length === 0) return null;
   const firstLine = state.doc.line(lines[0]?.number ?? 1);
   const lastLine = state.doc.line(lines[lines.length - 1]?.number ?? 1);
-
-  if (action === "codeBlock") {
-    return fenceRemoval(state, lines) ?? fenceAddition(state, lines);
-  }
 
   // An underline disappears entirely, so it must not also receive a prefix
   // rewrite: both changes would start at the same position and ChangeSet keeps
@@ -176,6 +213,7 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
   if (action === "paragraph" || action === "clear") {
     changes.push(
       ...rewritePrefixes(state, editable, (line) => {
+        if (THEMATIC_BREAK.test(state.doc.line(line.number).text)) return line.prefix;
         const base =
           action === "clear"
             ? { ...withoutList(withoutHeading(line.prefix)), quote: "" }
@@ -187,7 +225,7 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
     // A thematic break below a heading (`A\n---\n---`) is its own block; an
     // ATX prefix would turn it into literal text.
     const isBreak = (line: FormatLine): boolean =>
-      !line.setext && THEMATIC_BREAK.test(line.content);
+      !line.setext && THEMATIC_BREAK.test(state.doc.line(line.number).text);
     // Blank lines never carry a heading; they must not make an otherwise
     // uniform selection look mixed.
     const headingLines = editable.filter((line) => line.content.trim() !== "" && !isBreak(line));
@@ -229,6 +267,7 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
     changes.push(
       ...rewritePrefixes(state, editable, (line) => {
         if (line.content.trim() === "") return line.prefix;
+        if (THEMATIC_BREAK.test(state.doc.line(line.number).text)) return line.prefix;
         const base = line.setext
           ? withHeading(withoutHeading(line.prefix), line.setext)
           : line.prefix;
@@ -245,6 +284,7 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
     changes.push(
       ...rewritePrefixes(state, editable, (line) => {
         if (line.content.trim() === "") return line.prefix;
+        if (THEMATIC_BREAK.test(state.doc.line(line.number).text)) return line.prefix;
         const base = line.setext
           ? withHeading(withoutHeading(line.prefix), line.setext)
           : line.prefix;
@@ -266,6 +306,7 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
         const base = line.setext
           ? withHeading(withoutHeading(line.prefix), line.setext)
           : line.prefix;
+        if (THEMATIC_BREAK.test(state.doc.line(line.number).text)) return line.prefix;
         if (allOl) return withoutList(base);
         const blank = line.content.trim() === "";
         if (blank) {

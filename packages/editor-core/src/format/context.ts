@@ -13,7 +13,10 @@ import { mermaidBlockPreview } from "../live-preview/mermaid-blocks";
 import { tableBlockPreview } from "../live-preview/table-blocks";
 import { tocPreview } from "../live-preview/toc";
 
+import { treeAt } from "./inline";
+import { INLINE_NODE_NAMES, type InlineFormat } from "./markers";
 import { parseLinePrefix } from "./prefix";
+import { hasInlineHints, protectedLines } from "./protected";
 import { formatLine, selectedLineNumbers, setextUnderlines, withUnderlinedHeading } from "./lines";
 
 export type FormatRegion =
@@ -45,15 +48,8 @@ export interface FormatContext {
   link: FormatLink | null;
 }
 
-export type InlineFormat = "bold" | "italic" | "strike" | "highlight" | "inlineCode";
-
-export const INLINE_NODE_NAMES: Readonly<Record<InlineFormat, string>> = {
-  bold: "StrongEmphasis",
-  italic: "Emphasis",
-  strike: "Strikethrough",
-  highlight: "Highlight",
-  inlineCode: "InlineCode",
-};
+export type { InlineFormat } from "./markers";
+export { INLINE_NODE_NAMES } from "./markers";
 
 export interface FormatState {
   inlineAvailable: boolean;
@@ -182,6 +178,7 @@ export function detectFormatContext(
   state: EditorState,
   pos: number,
   assoc: -1 | 1 = -1,
+  providedTree?: import("@lezer/common").Tree,
 ): FormatContext {
   const clamped = Math.max(0, Math.min(pos, state.doc.length));
   const line = state.doc.lineAt(clamped);
@@ -228,18 +225,23 @@ export function detectFormatContext(
   if (intersects(blocked(state.field(frontMatterPreview, false)), lineFrom, lineTo)) {
     return { region: "frontmatter", pos: clamped, link: null };
   }
-  if (intersects(widgetRanges(state.field(mathBlockPreview, false)), lineFrom, lineTo)) {
-    return { region: "mathBlock", pos: clamped, link: null };
-  }
-  if (insideMathFence(state, clamped)) {
-    return { region: "mathBlock", pos: clamped, link: null };
+  if (hasMathHint(state)) {
+    if (intersects(widgetRanges(state.field(mathBlockPreview, false)), lineFrom, lineTo)) {
+      return { region: "mathBlock", pos: clamped, link: null };
+    }
+    if (insideMathFence(state, clamped)) {
+      return { region: "mathBlock", pos: clamped, link: null };
+    }
   }
 
-  // Cold parses get one frame-slice; if the tree does not reach the cursor in
-  // time, the partial tree still resolves and unresolvable text stays prose.
-  // Keep the tree returned by the parser: the state field still holds the
-  // pre-parse tree until the next transaction.
-  let tree = ensureSyntaxTree(state, clamped, SYNTAX_TREE_BUDGET_MS) ?? syntaxTree(state);
+  // The 8 ms budget is a hint, not a hard frame slice: `ensureSyntaxTree`
+  // first drains whatever the shared parser has queued, so the first probe of
+  // a 1 MiB document measures ~100 ms while later probes are microseconds.
+  // Keep the returned tree: the state field still holds the pre-parse one.
+  let tree =
+    providedTree && providedTree.length >= clamped
+      ? providedTree
+      : (ensureSyntaxTree(state, clamped, SYNTAX_TREE_BUDGET_MS) ?? syntaxTree(state));
   // A cold parse can stop short of the caret; one longer retry beats resolving
   // against a prefix thousands of characters away.
   if (tree.length < clamped) tree = ensureSyntaxTree(state, clamped, 48) ?? tree;
@@ -275,8 +277,16 @@ const INLINE_NAMES: ReadonlyMap<string, InlineFormat> = new Map(
   Object.entries(INLINE_NODE_NAMES).map(([format, name]) => [name, format as InlineFormat]),
 );
 
-function inlineMarksAt(state: EditorState, pos: number, assoc: 1 | -1 = 1): Set<InlineFormat> {
-  const tree = ensureSyntaxTree(state, pos, SYNTAX_TREE_BUDGET_MS) ?? syntaxTree(state);
+function inlineMarksAt(
+  state: EditorState,
+  pos: number,
+  assoc: 1 | -1 = 1,
+  providedTree?: import("@lezer/common").Tree,
+): Set<InlineFormat> {
+  const tree =
+    providedTree && providedTree.length >= pos
+      ? providedTree
+      : (ensureSyntaxTree(state, pos, SYNTAX_TREE_BUDGET_MS) ?? syntaxTree(state));
   const found = new Set<InlineFormat>();
   for (let node: SyntaxNode | null = tree.resolveInner(pos, assoc); node; node = node.parent) {
     const format = INLINE_NAMES.get(node.name);
@@ -295,8 +305,39 @@ function mergeValue<T>(values: readonly T[], fallback: T): T | "mixed" {
  * Snapshot of the formatting state for the current selection. Values merge to
  * `mixed` across selections/lines; nothing is written back.
  */
+const formatStateCache = new WeakMap<EditorState, FormatState>();
+
 export function readFormatState(state: EditorState): FormatState {
+  const cached = formatStateCache.get(state);
+  if (cached) return cached;
+  const result = computeFormatState(state);
+  formatStateCache.set(state, result);
+  return result;
+}
+
+const mathHintCache = new WeakMap<import("@codemirror/state").Text, boolean>();
+
+/** Cached per document: most documents have no `$$` block at all. */
+function hasMathHint(state: EditorState): boolean {
+  const cached = mathHintCache.get(state.doc);
+  if (cached !== undefined) return cached;
+  const value = state.doc.toString().includes("$$");
+  mathHintCache.set(state.doc, value);
+  return value;
+}
+
+function computeFormatState(state: EditorState): FormatState {
   const ranges = state.selection.ranges;
+  const firstLine = Math.min(...ranges.map((range) => state.doc.lineAt(range.from).number));
+  const lastLine = Math.max(...ranges.map((range) => state.doc.lineAt(range.to).number));
+  // One parse for every range/probe; cold 100-cursor reads used to replay the
+  // 8 ms slice against the same prefix until each range timed out.
+  const sharedTree = hasInlineHints(state)
+    ? treeAt(state, Math.max(...ranges.map((range) => Math.min(range.head + 1, state.doc.length))))
+    : null;
+  // Block state ignores fence content; inline marks may still exist there.
+  const guarded = protectedLines(state, firstLine, lastLine);
+  const inlineGuarded = protectedLines(state, firstLine, lastLine, true);
   const inlineValues: Record<InlineFormat, ("on" | "off" | "mixed")[]> = {
     bold: [],
     italic: [],
@@ -315,24 +356,34 @@ export function readFormatState(state: EditorState): FormatState {
 
   for (const range of ranges) {
     const head = Math.max(0, Math.min(range.head, state.doc.length));
-    const context = detectFormatContext(state, head, -1);
+    const context = detectFormatContext(state, head, -1, sharedTree ?? undefined);
     link ??= context.link;
     if (range === main) mainLink = context.link;
     inCodeBlock &&= context.region === "codeBlock";
     // Probe both ends of a selection: a mark covering only one end is mixed.
     // An empty caret keeps the single head probe.
+    const empty = new Set<InlineFormat>();
+    const headLine = state.doc.lineAt(head).number;
     let startMark: Set<InlineFormat>;
     let endMark: Set<InlineFormat>;
     if (range.empty) {
-      startMark = inlineMarksAt(state, head);
+      startMark = inlineGuarded.has(headLine)
+        ? empty
+        : inlineMarksAt(state, head, 1, sharedTree ?? undefined);
       endMark = startMark;
     } else {
       const firstLine = state.doc.lineAt(range.from);
+      const lastLine = state.doc.lineAt(range.to).number;
       const prefixEnd = firstLine.from + parseLinePrefix(firstLine.text).end;
       const start = Math.min(range.to, Math.max(range.from, prefixEnd) + 1);
       const end = Math.max(range.from, range.to - 1);
-      startMark = inlineMarksAt(state, start, 1);
-      endMark = end === start ? startMark : inlineMarksAt(state, end, -1);
+      startMark = inlineGuarded.has(firstLine.number)
+        ? empty
+        : inlineMarksAt(state, start, 1, sharedTree ?? undefined);
+      endMark =
+        inlineGuarded.has(lastLine) || end === start
+          ? startMark
+          : inlineMarksAt(state, end, -1, sharedTree ?? undefined);
     }
     for (const format of INLINE_NAMES.values()) {
       const startOn = startMark.has(format);
@@ -348,9 +399,17 @@ export function readFormatState(state: EditorState): FormatState {
     );
     const underlines = setextUnderlines(entries);
 
+    const writable = (index: number, line: import("@codemirror/state").Line, prefixEnd: number) => {
+      if (range.empty) return true;
+      const from = index === 0 ? Math.max(range.from, line.from + prefixEnd) : line.from;
+      const to = index === entries.length - 1 ? Math.min(range.to, line.to) : line.to;
+      return state.doc.sliceString(Math.max(line.from, from), Math.min(line.to, to)).trim() !== "";
+    };
+
     for (let index = 0; index < entries.length; index += 1) {
-      const { number, prefix, content, setext } = entries[index]!;
-      const line = state.doc.line(number);
+      const { number, line, prefix, content, setext } = entries[index]!;
+      if (!inlineGuarded.has(number) && writable(index, line, prefix.end)) inlineAvailable = true;
+      if (guarded.has(number)) continue;
       // Blank lines carry no block state (but a quoted blank line still is
       // quoted), and making them look like heading 0 flipped the H2 toggle.
       if (!underlines.has(number)) {
@@ -362,18 +421,7 @@ export function readFormatState(state: EditorState): FormatState {
         }
         if (content.trim() !== "" || prefix.quote.length > 0) quotes.push(prefix.quote.length > 0);
       }
-
-      if (range.empty) {
-        inlineAvailable = true;
-      } else if (!inlineAvailable) {
-        const from = index === 0 ? Math.max(range.from, line.from + prefix.end) : line.from;
-        const to = index === entries.length - 1 ? Math.min(range.to, line.to) : line.to;
-        if (state.doc.sliceString(Math.max(line.from, from), Math.min(line.to, to)).trim() !== "") {
-          inlineAvailable = true;
-        }
-      }
     }
-    if (range.empty) inlineAvailable = true;
   }
 
   return {

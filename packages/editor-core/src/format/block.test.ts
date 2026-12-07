@@ -98,6 +98,16 @@ describe("headings", () => {
     expect(run("A\n---", 3, 3, "paragraph")).toBe("A\n");
   });
 
+  it("leaves fences, tables and front matter untouched", () => {
+    expect(run("# A\n\n```\n# inner\n```\n", 0, 19, "heading2")).toBe(
+      "## A\n\n```\n# inner\n```\n",
+    );
+    expect(run("---\ntitle: x\n---\n\n# A\n", 0, 22, "heading2")).toBe(
+      "---\ntitle: x\n---\n\n## A\n",
+    );
+    expect(run("# A\n\n| h |\n| - |\n", 0, 16, "clear")).toBe("A\n\n| h |\n| - |\n");
+  });
+
   it("ignores blank lines when deciding whether the whole selection is toggled off", () => {
     expect(run("> a\n\n> b", 0, 8, "quote")).toBe("a\n\nb");
     expect(run("- a\n\n- b", 0, 8, "bulletList")).toBe("a\n\nb");
@@ -183,6 +193,42 @@ describe("lists", () => {
   });
 });
 
+describe("thematic breaks", () => {
+  it("leaves spaced and unspaced breaks untouched by inline-ish block actions", () => {
+    for (const doc of ["* * *", "- - -", "_ _ _", "***", "---"]) {
+      for (const action of [
+        "heading1",
+        "paragraph",
+        "clear",
+        "bulletList",
+        "orderedList",
+        "noList",
+      ] as const) {
+        expect(run(doc, 0, doc.length, action)).toBeNull();
+      }
+    }
+  });
+
+  it("still formats a real list item and a break below a heading", () => {
+    expect(run("- item", 0, 6, "heading1")).toBe("- # item");
+    expect(run("A\n---\n---", 0, 9, "heading1")).toBe("# A\n---");
+    expect(run("A\n* * *", 0, 7, "heading1")).toBe("# A\n* * *");
+  });
+});
+
+describe("tables beyond the initial parse slice", () => {
+  it("does not prefix table rows when the field only described the first KB", () => {
+    const table = "| a | b |\n| --- | --- |\n| c | d |\n\n";
+    const doc = table.repeat(200);
+    const state = createEditorState({ doc, selection: { anchor: 0, head: doc.length } });
+    const spec = applyBlockFormat(state, "heading2");
+    // Every selected line is a table row, so heading is a no-op.
+    const lines = (spec ? state.update(spec).state.doc.toString() : doc).split("\n");
+    expect(lines.every((line) => line === "" || line.startsWith("|"))).toBe(true);
+    expect(lines.filter((line) => line.startsWith("## |")).length).toBe(0);
+  });
+});
+
 describe("code blocks", () => {
   it("wraps every selected line in a fence", () => {
     expect(run("a\nb", 0, 3, "codeBlock")).toBe("```\na\nb\n```");
@@ -206,6 +252,22 @@ describe("code blocks", () => {
 
   it("removes a fence for a selection covering the whole block", () => {
     expect(run("```js\na\n```", 0, 11, "codeBlock")).toBe("a\n");
+  });
+
+  it("removes a fence selected together with surrounding blank lines", () => {
+    expect(run("```\na\n```\n\n", 0, 11, "codeBlock")).toBe("a\n\n");
+    expect(run("\n```\na\n```", 0, 10, "codeBlock")).toBe("\na\n");
+    expect(run("\n```\na\n```\n\n\n", 0, 13, "codeBlock")).toBe("\na\n\n\n");
+  });
+
+  it("removes a fence opened behind a list marker", () => {
+    expect(run("- item\n- ```\n  code\n  ```", 0, 24, "codeBlock")).toBe("- item\n  code\n");
+  });
+
+  it("removes quoted, indented and longer fences", () => {
+    expect(run("> ```\n> # code\n> ```\n\nbody", 0, 20, "codeBlock")).toBe("> # code\n\nbody");
+    expect(run("  ```\n  a\n  ```", 0, 13, "codeBlock")).toBe("  a\n");
+    expect(run("````\nx ``` y\n````", 0, 15, "codeBlock")).toBe("x ``` y\n");
   });
 
   it("keeps the content of an unclosed fence", () => {

@@ -9,7 +9,7 @@
  *    into a dated JSON + Markdown report.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -165,6 +165,14 @@ const fixtures = SIZES.map((name) => {
   };
 });
 
+const formatResults = readdirSync(RAW_DIR)
+  .filter((name) => /^format-.+\.json$/.test(name))
+  .sort()
+  .map((name) => ({
+    shape: name.replace(/^format-|\.json$/g, ""),
+    ...readJson(path.join(RAW_DIR, name)),
+  }));
+
 const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
   cwd: ROOT,
   encoding: "utf8",
@@ -200,6 +208,7 @@ const report = {
     max_rss_mb: "real Tauri process RSS after open (manual, ps)",
   },
   fixtures,
+  formatting: formatResults,
   manualTauri: manual,
 };
 
@@ -221,6 +230,19 @@ const lines = [
   "| Fixture | 大小 | 行数 | open p50/p95 (ms) | IPC copy p50/p95 (ms) | decorate p50/p95 (ms) | key p95 (ms) | save p50/p95 (ms) | Node peak RSS (MB) |",
   "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
 ];
+
+if (report.formatting.length > 0) {
+  lines.push(
+    "",
+    "## 选区全选加粗（Node/jsdom，5 次计时）",
+    "",
+    "| 形状 | 行数 | 单元 | p50 / p95 (ms) |",
+    "|---|---:|---:|---:|",
+  );
+  for (const item of report.formatting) {
+    lines.push(`| ${item.shape} | ${item.lines} | ${item.units} | ${fmt(item.summary)} |`);
+  }
+}
 
 for (const item of fixtures) {
   const decorateCell = item.decorate_ms.skipped
