@@ -1128,6 +1128,7 @@ export class EditorSession {
     this.listeners.clear();
     this.statusListeners.clear();
     this.docChangedListeners.clear();
+    this.payloadReplacedListeners.clear();
     this.outlineListeners.clear();
     this.view = null;
   }
