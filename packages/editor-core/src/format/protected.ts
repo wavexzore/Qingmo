@@ -148,13 +148,7 @@ function delimiterLines(doc: Text): LineSets {
       const prefix = parseLinePrefix(raw);
       const content = contentColumn(prefix, raw);
       if (
-        closesFence(
-          raw,
-          fence.quoteDepth,
-          fence.char,
-          fence.run,
-          Math.max(fence.indent, content),
-        )
+        closesFence(raw, fence.quoteDepth, fence.char, fence.run, Math.max(fence.indent, content))
       ) {
         sets.delimiters.add(number);
         fence = null;
@@ -252,8 +246,7 @@ export function closesFence(
     while (count < source.length && /[ \t]/.test(source.charAt(count))) {
       // Tabs stop at the next four-column boundary; four columns is content,
       // not closer indentation (CommonMark allows at most three).
-      const next =
-        source.charAt(count) === "\t" ? column + 4 - (column % 4) : column + 1;
+      const next = source.charAt(count) === "\t" ? column + 4 - (column % 4) : column + 1;
       if (next > indent + 3) break;
       column = next;
       count += 1;
