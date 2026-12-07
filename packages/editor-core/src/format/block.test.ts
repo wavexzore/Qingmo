@@ -315,6 +315,16 @@ describe("code blocks", () => {
     expect(run(table, tail.from, tail.to, "heading2")).toBeNull();
   });
 
+  it("recognizes quoted fences indented after the marker", () => {
+    const doc = "> para\n>   ```\n>   x\n>   ```\n\ntail\n";
+    const state = createEditorState({ doc, selection: { anchor: 0, head: doc.length } });
+    expect([...protectedLines(state, 1, state.doc.lines)].sort((a, b) => a - b)).toEqual([2, 3, 4]);
+    const spec = applyBlockFormat(state, "heading2");
+    expect(state.update(spec!).state.doc.toString()).toBe(
+      "> ## para\n>   ```\n>   x\n>   ```\n\n## tail\n",
+    );
+  });
+
   it("treats four-space and tab fences in a list as fences", () => {
     for (const doc of [
       "1. item\n    ```js\n    code\n    ```\n",
@@ -360,11 +370,20 @@ describe("code blocks", () => {
     expect(run(table, 0, table.length, "codeBlock")).toBe(`~~~\n${table}\n~~~`);
   });
 
-  it("does not accept a deeper quote or a four-space line as a closer", () => {
+  it("accepts a deeper quote as implicit closer but not a four-space line", () => {
     const doc = "```\na\n> ```";
-    expect(run(doc, 0, doc.length, "codeBlock")).toBe("a\n> ```");
+    expect(run(doc, 0, doc.length, "codeBlock")).toBe("a\n");
     const indented = "```\na\n    ```";
     expect(run(indented, 0, indented.length, "codeBlock")).toBe("a\n    ```");
+  });
+
+  it("removes quoted list fences and stops at an implicit list end", () => {
+    const quoted = "> - item\n> - ```\n>   code\n>   ```";
+    expect(run(quoted, 0, quoted.length, "codeBlock")).toBe("> - item\n>   code\n");
+    const implicit = "- item\n\n\n    ```\n    code\n\n## A\n";
+    expect(run(implicit, 0, implicit.length, "codeBlock")).toBe(
+      "- item\n\n\n    code\n\n## A\n",
+    );
   });
 
   it("keeps the content of an unclosed fence", () => {

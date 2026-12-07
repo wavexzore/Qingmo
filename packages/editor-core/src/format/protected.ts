@@ -99,13 +99,32 @@ function delimiterLines(doc: Text): LineSets {
         fence = null;
         continue;
       }
-      sets.all.add(number);
-      continue;
+      // A non-blank line leaving the opener's quote/list container ends the
+      // fence implicitly; reprocess the line as ordinary source.
+      if (raw.trim() !== "") {
+        const prefix = parseLinePrefix(raw);
+        const quoteDepth = (prefix.quote.match(/>/g) ?? []).length;
+        const indent = indentColumns(prefix.indent);
+        if (
+          quoteDepth < fence.quoteDepth ||
+          (quoteDepth === fence.quoteDepth && indent < fence.indent)
+        ) {
+          fence = null;
+        } else {
+          sets.all.add(number);
+          continue;
+        }
+      } else {
+        sets.all.add(number);
+        continue;
+      }
     }
 
-    // Openers may sit behind indentation, quotes and a list marker.
+    // Openers may sit behind indentation, quotes, list markers and up to three
+    // spaces of container indentation (`>   ``` ` is a fenced quote line).
     const prefix = parseLinePrefix(raw);
-    const body = raw.slice(prefix.end);
+    let body = raw.slice(prefix.end);
+    if (prefix.quote !== "") body = body.replace(/^[ \t]{0,3}/, "");
     const match = /^(`{3,}|~{3,})/.exec(body);
     // An ATX heading (`# ```js`) and 4-space code (`    ```js`) are not
     // fences, and a backtick info string may not contain backticks — those are

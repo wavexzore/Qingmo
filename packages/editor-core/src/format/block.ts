@@ -127,9 +127,6 @@ function fenceRemoval(state: EditorState, lines: readonly FormatLine[]): Transac
     if (candidate) node = candidate;
   }
   if (!node) return null;
-  // The fence must own the selected tail; otherwise a selection ending in
-  // another block would only lose this fence (prose + a later fence).
-  if (node.to < last.from) return null;
 
   const opening = state.doc.lineAt(node.from);
   const openingPrefix = parseLinePrefix(opening.text);
@@ -143,22 +140,31 @@ function fenceRemoval(state: EditorState, lines: readonly FormatLine[]): Transac
   const marker = fence?.[1] ?? "`";
   const run = fence?.[0].length ?? 3;
   const closed = closesFence(lastContent.text, quoteDepth, marker, run, indent);
-  const closing = closed ? lastContent : null;
+  // A deeper quote fence on the last content line ("> ```\n> x\n> > ```")
+  // implicitly closes the outer fence; keeping it would leave a new opener.
+  const deeper =
+    !closed &&
+    lastContent.to === node.to &&
+    hasFenceAfterDeeperQuote(lastContent.text, quoteDepth, marker, run);
+  const closing = closed || deeper ? lastContent : null;
   if (closing && opening.number === closing.number) return null;
-  // Unclosed fence after leading prose is better re-wrapped than removed:
-  // deleting the opener would also delete its info string.
-  if (!closing && opening.number !== first.number) return null;
+  // A closed fence that stops before the selected tail means another block
+  // follows (`body` + ````): wrapping is safer than partial unwrapping.
+  if (closed && node.to < last.from) return null;
   // Leading prose is kept (it is not deleted), so only accept it when it is
   // the same list around the fence: `- item` + `- ```…` removes; prose + a
   // later fence wraps.
   if (opening.number > first.number) {
-    let container = node;
-    while (container.parent && container.parent.parent) container = container.parent;
-    const inList = container.name === "BulletList" || container.name === "OrderedList";
+    let container = node.parent;
+    while (container && container.name !== "BulletList" && container.name !== "OrderedList") {
+      container = container.parent;
+    }
+    if (!container) return null;
     for (let number = first.number; number < opening.number; number += 1) {
       const line = state.doc.line(number);
       if (line.text.trim() === "") continue;
-      if (!inList || line.from < container.from || line.to > container.to) return null;
+      const contentStart = line.from + parseLinePrefix(line.text).end;
+      if (contentStart < container.from || line.to > container.to) return null;
     }
   }
   const deletions = [deleteLine(state.doc, opening.number)];
@@ -168,6 +174,22 @@ function fenceRemoval(state: EditorState, lines: readonly FormatLine[]): Transac
     changes: deletions,
     selection: mappedSelection(state, deletions, first.from, last.to),
   };
+}
+
+/** A fence line nested one or more quote levels deeper than the opener. */
+function hasFenceAfterDeeperQuote(
+  text: string,
+  quoteDepth: number,
+  char: string,
+  run: number,
+): boolean {
+  let body = text.replace(/^[ \t]*/, "");
+  let depth = 0;
+  while (body.startsWith(">")) {
+    depth += 1;
+    body = body.slice(1).replace(/^[ \t]?/, "");
+  }
+  return depth > quoteDepth && closesFence(body, 0, char, run);
 }
 
 function fenceAddition(state: EditorState, lines: readonly FormatLine[]): TransactionSpec | null {
