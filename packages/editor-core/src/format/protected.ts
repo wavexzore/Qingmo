@@ -55,29 +55,37 @@ function indentColumns(indent: string): number {
   return columns;
 }
 
+/** Column where the line's content starts, including quote markers. */
+function contentColumn(prefix: ReturnType<typeof parseLinePrefix>, text: string): number {
+  const quoteEnd = prefix.indent.length + prefix.quote.length;
+  const rest = /^[ \t]*/.exec(text.slice(quoteEnd))?.[0] ?? "";
+  return indentColumns(prefix.indent) + prefix.quote.length + indentColumns(rest);
+}
+
 /**
  * Four-space lines are usually indented code, but inside a list item the item's
  * content indent is already consumed, so `1. item\n    ````
- * is a fence. Walk back to the nearest shallower line and require it to be a
- * list whose content starts at or before this line's indent.
+ * is a fence. Returns the enclosing list's content column, or null. A line with
+ * less indentation than the list item ends the list.
  */
-function isListContinuation(doc: Text, lineNumber: number, indent: number): boolean {
+function listContentIndent(doc: Text, lineNumber: number, content: number): number | null {
   const stop = Math.max(1, lineNumber - 200);
   for (let number = lineNumber - 1; number >= stop; number -= 1) {
     const text = doc.line(number).text;
     if (text.trim() === "") continue;
     const prefix = parseLinePrefix(text);
-    const previous = indentColumns(prefix.indent);
-    if (previous >= indent) continue;
-    // A top-level paragraph/heading ends the list; indented or quoted lines
-    // may be item continuations, so keep walking past them.
-    if (!prefix.list) {
-      if (previous === 0 && prefix.quote === "") return false;
+    const indent = indentColumns(prefix.indent) + prefix.quote.length;
+    if (prefix.list) {
+      const start = indent + indentColumns(`${prefix.list.marker}${prefix.list.gap}`);
+      if (start <= content) return start;
       continue;
     }
-    return previous + indentColumns(`${prefix.list.marker}${prefix.list.gap}`) <= indent;
+    if (indent >= content) continue;
+    // A top-level paragraph/heading ends the list; indented or quoted lines
+    // may be item continuations, so keep walking past them.
+    if (indent === 0) return null;
   }
-  return false;
+  return null;
 }
 
 function delimiterLines(doc: Text): LineSets {
@@ -115,7 +123,7 @@ function delimiterLines(doc: Text): LineSets {
       if (raw.trim() !== "") {
         const prefix = parseLinePrefix(raw);
         const quoteDepth = (prefix.quote.match(/>/g) ?? []).length;
-        const indent = indentColumns(prefix.indent);
+        const indent = contentColumn(prefix, raw);
         const listCol = prefix.list ? indentColumns(prefix.indent) + prefix.quote.length : null;
         if (
           quoteDepth < fence.quoteDepth ||
@@ -143,9 +151,9 @@ function delimiterLines(doc: Text): LineSets {
     // fences, and a backtick info string may not contain backticks — those are
     // inline code inside a paragraph/list item.
     const info = match ? body.slice(match[1]!.length) : "";
-    const indent = indentColumns(prefix.indent);
-    const indentedCode =
-      indent >= 4 && !prefix.list && !prefix.quote && !isListContinuation(doc, number, indent);
+    const content = contentColumn(prefix, raw);
+    const listIndent = prefix.list ? null : listContentIndent(doc, number, content);
+    const indentedCode = content >= 4 && !prefix.list && !prefix.quote && listIndent === null;
     if (
       match &&
       prefix.heading === null &&
@@ -156,7 +164,7 @@ function delimiterLines(doc: Text): LineSets {
         char: match[1]!.charAt(0),
         run: match[1]!.length,
         quoteDepth: (prefix.quote.match(/>/g) ?? []).length,
-        indent: indentColumns(prefix.indent),
+        indent: listIndent ?? (prefix.list ? content : contentColumn(prefix, raw)),
         listCol: prefix.list ? indentColumns(prefix.indent) + prefix.quote.length : null,
       };
       sets.delimiters.add(number);
