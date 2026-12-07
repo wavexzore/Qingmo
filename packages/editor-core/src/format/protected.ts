@@ -22,8 +22,6 @@ const hintCache = new WeakMap<Text, boolean>();
 const structuralHintCache = new WeakMap<Text, boolean>();
 
 const INLINE_HINT = /[\\*_~=`[\]<>]/;
-
-/** Whether the document contains anything an inline format could touch. */
 /** Table/HTML/code markers that make a syntax-tree scan worthwhile. */
 const STRUCTURAL_HINT = /\||<|%|^(?: {4}|\t)/m;
 
@@ -35,6 +33,7 @@ function hasStructuralHints(state: EditorState): boolean {
   return value;
 }
 
+/** Whether the document contains anything an inline format could touch. */
 export function hasInlineHints(state: EditorState): boolean {
   const cached = hintCache.get(state.doc);
   if (cached !== undefined) return cached;
