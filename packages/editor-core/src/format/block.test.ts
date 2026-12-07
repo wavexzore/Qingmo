@@ -381,9 +381,7 @@ describe("code blocks", () => {
     const quoted = "> - item\n> - ```\n>   code\n>   ```";
     expect(run(quoted, 0, quoted.length, "codeBlock")).toBe("> - item\n>   code\n");
     const implicit = "- item\n\n\n    ```\n    code\n\n## A\n";
-    expect(run(implicit, 0, implicit.length, "codeBlock")).toBe(
-      "- item\n\n\n    code\n\n## A\n",
-    );
+    expect(run(implicit, 0, implicit.length, "codeBlock")).toBe("- item\n\n\n    code\n\n## A\n");
   });
 
   it("keeps the content of an unclosed fence", () => {
