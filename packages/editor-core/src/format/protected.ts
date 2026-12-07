@@ -94,7 +94,7 @@ export function contentColumn(prefix: ReturnType<typeof parseLinePrefix>, text: 
  * less indentation than the list item ends the list.
  */
 function listContentIndent(doc: Text, lineNumber: number, content: number): number | null {
-  const stop = Math.max(1, lineNumber - 5_000);
+  const stop = Math.max(1, lineNumber - 20_000);
   // The line directly below each blank must reach the item's content indent;
   // lines inside the marker's own block are lazy continuations and may not.
   let lastIndent = Infinity;

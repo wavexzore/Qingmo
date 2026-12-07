@@ -140,13 +140,20 @@ function fenceRemoval(state: EditorState, lines: readonly FormatLine[]): Transac
   const marker = fence?.[1] ?? "`";
   const run = fence?.[0].length ?? 3;
   const closed = closesFence(lastContent.text, quoteDepth, marker, run, indent);
-  // A deeper quote fence on the last content line ("> ```\n> x\n> > ```")
-  // implicitly closes the outer fence; keeping it would leave a new opener.
-  const deeper =
-    !closed &&
-    lastContent.to === node.to &&
-    hasFenceAfterDeeperQuote(lastContent.text, quoteDepth, marker, run);
-  const closing = closed || deeper ? lastContent : null;
+  // A deeper quote fence ("> ```\n> x\n> > ```") implicitly closes the outer
+  // fence; keeping it would leave a new opener. Prefer the lowest one so a
+  // selection that continues past it still removes both.
+  let deeper: import("@codemirror/state").Line | null = null;
+  if (!closed) {
+    for (let number = last.number; number > opening.number; number -= 1) {
+      const line = state.doc.line(number);
+      if (hasFenceAfterDeeperQuote(line.text, quoteDepth, marker, run)) {
+        deeper = line;
+        break;
+      }
+    }
+  }
+  const closing = closed ? lastContent : deeper;
   if (closing && opening.number === closing.number) return null;
   // A closed fence that stops before the selected tail means another block
   // follows (`body` + ````): wrapping is safer than partial unwrapping.

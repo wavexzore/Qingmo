@@ -402,6 +402,8 @@ describe("code blocks", () => {
   it("accepts a deeper quote as implicit closer but not a four-space line", () => {
     const doc = "```\na\n> ```";
     expect(run(doc, 0, doc.length, "codeBlock")).toBe("a\n");
+    const withTail = "```\na\n> ```\n\ntail";
+    expect(run(withTail, 0, withTail.length, "codeBlock")).toBe("a\n\ntail");
     const indented = "```\na\n    ```";
     expect(run(indented, 0, indented.length, "codeBlock")).toBe("a\n    ```");
     const tabbed = "```\na\n\t```";
