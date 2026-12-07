@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { applyBlockFormat, type BlockAction } from "./block";
 import { createEditorState } from "../createEditor";
+import { protectedLines } from "./protected";
 
 function run(doc: string, from: number, to: number, action: BlockAction): string | null {
   const state = createEditorState({ doc, selection: { anchor: from, head: to } });
@@ -258,6 +259,15 @@ describe("code blocks", () => {
     expect(run("```\na\n```\n\n", 0, 11, "codeBlock")).toBe("a\n\n");
     expect(run("\n```\na\n```", 0, 10, "codeBlock")).toBe("\na\n");
     expect(run("\n```\na\n```\n\n\n", 0, 13, "codeBlock")).toBe("\na\n\n\n");
+  });
+
+  it("protects quoted, indented and list fences only up to the closer", () => {
+    for (const doc of ["> ```\n> code\n> ```\n\nafter", "  ```\n  a\n  ```\n\nafter", "- ```\n  a\n  ```\n\nafter"]) {
+      const state = createEditorState({ doc });
+      expect([...protectedLines(state, 1, state.doc.lines)].sort((a, b) => a - b)).toEqual([
+        1, 2, 3,
+      ]);
+    }
   });
 
   it("removes a fence opened behind a list marker", () => {

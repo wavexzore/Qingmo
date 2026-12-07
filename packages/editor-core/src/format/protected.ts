@@ -48,7 +48,7 @@ function delimiterLines(doc: Text): LineSets {
     return sets;
   }
 
-  let fence: { char: string; run: number; quote: string } | null = null;
+  let fence: { char: string; run: number; quoteDepth: number } | null = null;
   let math = false;
   const lines = source.split("\n");
   for (let index = 0; index < lines.length; index += 1) {
@@ -56,10 +56,12 @@ function delimiterLines(doc: Text): LineSets {
     const raw = lines[index]!;
     const indented = raw.replace(/^[ \t]*/, "");
     if (fence) {
-      // Closing fences may repeat the opener's quote container, but a list
-      // marker inside a fence is content (`- ``` ` is not a closer at top
-      // level).
-      const body = raw.replace(fence.quote, "");
+      // Closing fences may repeat the opener's quote container and list
+      // indentation, but a list marker inside a fence is content.
+      let body = raw.replace(/^[ \t]*/, "");
+      for (let depth = 0; depth < fence.quoteDepth; depth += 1) {
+        body = body.replace(/^>[ \t]?/, "");
+      }
       const match = /^(`{3,}|~{3,})/.exec(body);
       const closes =
         match !== null &&
@@ -83,7 +85,7 @@ function delimiterLines(doc: Text): LineSets {
       fence = {
         char: match[1]!.charAt(0),
         run: match[1]!.length,
-        quote: raw.slice(0, prefix.end - (raw.length - body.length)),
+        quoteDepth: (prefix.quote.match(/>/g) ?? []).length,
       };
       sets.delimiters.add(number);
       continue;
