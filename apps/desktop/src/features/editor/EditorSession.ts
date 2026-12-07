@@ -790,8 +790,9 @@ export class EditorSession {
       // One stale queued command must not swallow the rest of the batch.
       try {
         this.applyEdit(spec);
-      } catch {
+      } catch (error) {
         // The follow-up selection/flush below still runs.
+        console.error("Queued editor edit failed", error);
       }
     }
     const selection = this.pendingSelection;
