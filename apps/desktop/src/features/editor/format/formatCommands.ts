@@ -165,6 +165,20 @@ function inEditableRegion(session: EditorSession, readOnly: boolean, inline: boo
   return false;
 }
 
+/** Whether a link can be inserted at this exact position (not just anywhere in
+ * the selection): `applyLink` writes at `main.from`, so a reverse selection
+ * starting inside a table must stay disabled. */
+function writableAt(session: EditorSession, readOnly: boolean, pos: number): boolean {
+  const view = session.attachedView;
+  if (readOnly || !view) return false;
+  const state = view.state;
+  const clamped = Math.max(0, Math.min(pos, state.doc.length));
+  const line = state.doc.lineAt(clamped);
+  const prefixEnd = line.from + parseLinePrefix(line.text).end;
+  const candidate = detectFormatContext(state, Math.min(line.to, prefixEnd + 1), 1).region;
+  return candidate === "prose" || candidate === "link" || candidate === "codeBlock";
+}
+
 function selectedText(state: EditorSession["editorState"]): string {
   const ranges = state.selection.ranges;
   if (ranges.every((range) => range.empty)) {
@@ -178,8 +192,11 @@ function selectedText(state: EditorSession["editorState"]): string {
   return ranges.map((range) => state.doc.sliceString(range.from, range.to)).join("\n");
 }
 
-function deleteRanges(state: EditorSession["editorState"]): { from: number; to: number }[] {
-  const ranges = state.selection.ranges;
+function deleteRanges(
+  state: EditorSession["editorState"],
+  selection = state.selection,
+): { from: number; to: number }[] {
+  const ranges = selection.ranges;
   if (ranges.every((range) => range.empty)) {
     const seen = new Set<string>();
     const changes: { from: number; to: number }[] = [];
@@ -233,7 +250,8 @@ export function buildFormatCommands({
     id: "format.clear",
     titleKey: "commands:format.clear",
     category: "commands:category.format",
-    when: () => inEditableRegion(session, locked(), true),
+    // Unwrapping needs inline marks, which fence content does not have.
+    when: () => inEditableRegion(session, locked(), false),
     menu: MENU_ACTIONS["format.clear"],
     toolbar: { group: "clear", order: 1 },
     run: () => {
@@ -269,7 +287,7 @@ export function buildFormatCommands({
     titleKey: "commands:format.link",
     category: "commands:category.format",
     keybinding: "Mod+Alt+K",
-    when: () => inEditableRegion(session, locked(), false),
+    when: () => writableAt(session, locked(), session.attachedView?.state.selection.main.from ?? 0),
     menu: MENU_ACTIONS["format.link"],
     toolbar: { group: "link", order: 1 },
     run: () => {
@@ -357,10 +375,19 @@ export function buildFormatCommands({
         }
         view.focus();
         if (!view.state.doc.eq(before.doc) || !view.state.selection.eq(before.selection)) continue;
-        const applied = session.edit(() => ({
-          changes: deleteRanges(before).map((range) => ({ ...range, insert: "" })),
-          userEvent: "input.cut",
-        }));
+        // `edit` may run later (IME composition): recompute against the state
+        // it actually applies to, but keep the copied selection when the
+        // document is still the same.
+        const applied = session.edit((state) => {
+          if (!state.doc.eq(before.doc)) return null;
+          return {
+            changes: deleteRanges(state, before.selection).map((range) => ({
+              ...range,
+              insert: "",
+            })),
+            userEvent: "input.cut",
+          };
+        });
         if (!applied) pushToast(t("editor:contextMenu.clipboardError"));
         return;
       }

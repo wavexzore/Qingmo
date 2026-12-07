@@ -252,11 +252,10 @@ describe("readFormatState", () => {
 });
 
 describe("short Setext underlines", () => {
-  it("reads one or two dashes as a level-2 heading", () => {
-    for (const underline of ["-", "--"]) {
-      const doc = `Title\n${underline}`;
-      const state = stateFor(doc, { anchor: doc.length, head: doc.length });
-      expect(readFormatState(state).heading).toBe(2);
-    }
+  it("reads two dashes as a level-2 heading and a lone dash as a list", () => {
+    const underlined = stateFor("Title\n--", { anchor: 8, head: 8 });
+    expect(readFormatState(underlined).heading).toBe(2);
+    const lone = stateFor("Title\n-", { anchor: 7, head: 7 });
+    expect(readFormatState(lone).heading).toBe(0);
   });
 });

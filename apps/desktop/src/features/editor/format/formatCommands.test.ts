@@ -174,6 +174,57 @@ describe("format command table", () => {
     }
   });
 
+  it("disables clear inside a fence but keeps inline marks", () => {
+    const context = build();
+    try {
+      const doc = "```\n**x**\n```\n";
+      context.view.dispatch({
+        changes: { from: 0, to: context.view.state.doc.length, insert: doc },
+        selection: { anchor: 6 },
+      });
+      const clear = context.commands.find((command) => command.id === "format.clear");
+      const bold = context.commands.find((command) => command.id === "format.bold");
+      expect(clear?.when?.()).toBe(false);
+      expect(bold?.when?.()).toBe(true);
+    } finally {
+      context.cleanup();
+    }
+  });
+
+  it("only enables links when the insertion point is writable", () => {
+    const context = build();
+    try {
+      const doc = "| a |\n| - |\n\npara\n";
+      context.view.dispatch({
+        changes: { from: 0, to: context.view.state.doc.length, insert: doc },
+        selection: { anchor: 17, head: 3 },
+      });
+      const link = context.commands.find((command) => command.id === "format.link");
+      expect(link?.when?.()).toBe(false);
+      context.view.dispatch({ selection: { anchor: 13, head: 17 } });
+      expect(link?.when?.()).toBe(true);
+    } finally {
+      context.cleanup();
+    }
+  });
+
+  it("keeps the cut snapshot when a queued IME edit changes the document", async () => {
+    const context = build();
+    try {
+      context.view.dispatch({ selection: { anchor: 0, head: 5 } });
+      Object.defineProperty(context.view, "composing", { configurable: true, get: () => true });
+      await context.commands.find((command) => command.id === "clipboard.cut")?.run();
+      expect(context.ipc.clipboardWrites).toEqual(["hello"]);
+      expect(context.session.readText()).toBe("hello\n");
+      context.view.dispatch({ changes: { from: 5, insert: "!" } });
+      context.view.contentDOM.dispatchEvent(new CompositionEvent("compositionend"));
+      expect(context.session.readText()).toBe("hello!\n");
+      expect(context.pushToast).not.toHaveBeenCalled();
+    } finally {
+      context.cleanup();
+    }
+  });
+
   it("opens and copies the link under the caret", async () => {
     const context = build();
     try {
@@ -262,7 +313,7 @@ describe("format command table", () => {
 
       context.view.dispatch({ selection: { anchor: 6 } });
       expect(byId.get("format.bold")?.when?.()).toBe(true);
-      expect(byId.get("format.clear")?.when?.()).toBe(true);
+      expect(byId.get("format.clear")?.when?.()).toBe(false);
       expect(byId.get("format.heading2")?.when?.()).toBe(false);
       expect(byId.get("format.codeBlock")?.when?.()).toBe(true);
     } finally {

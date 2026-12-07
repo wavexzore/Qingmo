@@ -787,7 +787,12 @@ export class EditorSession {
     const edits = this.pendingEdits;
     this.pendingEdits = [];
     for (const spec of edits) {
-      this.applyEdit(spec);
+      // One stale queued command must not swallow the rest of the batch.
+      try {
+        this.applyEdit(spec);
+      } catch {
+        // The follow-up selection/flush below still runs.
+      }
     }
     const selection = this.pendingSelection;
     this.pendingSelection = null;

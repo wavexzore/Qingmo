@@ -26,6 +26,11 @@ describe("paragraph and clear", () => {
     expect(run("  > - ## title", 0, 14, "paragraph")).toBe("  > title");
   });
 
+  it("treats a mixed-marker rule as a list item", () => {
+    expect(run("foo\n- * * *", 4, 11, "noList")).toBe("foo\n* * *");
+    expect(run("foo\n- ---", 0, 9, "heading2")).toBe("## foo\n- ---");
+  });
+
   it("clear also drops quote levels", () => {
     expect(run("  > > - [ ] task", 0, 16, "clear")).toBe("  task");
   });
@@ -210,11 +215,9 @@ describe("thematic breaks", () => {
     }
   });
 
-  it("treats one or two dashes as a Setext underline", () => {
-    for (const underline of ["-", "--"]) {
-      const doc = `Title\n${underline}`;
-      expect(run(doc, 0, doc.length, "heading1")).toBe("# Title\n");
-    }
+  it("treats two dashes as a Setext underline but keeps a lone dash a list", () => {
+    expect(run("Title\n--", 0, 8, "heading1")).toBe("# Title\n");
+    expect(run("Title\n-", 0, 7, "heading1")).toBe("# Title\n- ");
   });
 
   it("still formats a real list item and a break below a heading", () => {
@@ -298,6 +301,19 @@ describe("code blocks", () => {
     }
   });
 
+  it("does not treat headings, inline code or indented code as fence openers", () => {
+    for (const doc of ["# ```js\n\n## A\n", "- ```a``` b\n\n## A\n", "```a``` b\n\n## A\n"]) {
+      const state = createEditorState({ doc });
+      expect([...protectedLines(state, 1, state.doc.lines)]).toEqual([]);
+    }
+    const indented = "    ```\n    code\n\n## A\n";
+    const state = createEditorState({ doc: indented });
+    expect([...protectedLines(state, 1, state.doc.lines)].sort((a, b) => a - b)).toEqual([1, 2]);
+    expect(run(indented, indented.length - 1, indented.length - 1, "heading2")).toBe(
+      "    ```\n    code\n\nA\n",
+    );
+  });
+
   it("removes a fence opened behind a list marker", () => {
     expect(run("- item\n- ```\n  code\n  ```", 0, 24, "codeBlock")).toBe("- item\n  code\n");
   });
@@ -306,6 +322,18 @@ describe("code blocks", () => {
     expect(run("> ```\n> # code\n> ```\n\nbody", 0, 20, "codeBlock")).toBe("> # code\n\nbody");
     expect(run("  ```\n  a\n  ```", 0, 13, "codeBlock")).toBe("  a\n");
     expect(run("````\nx ``` y\n````", 0, 15, "codeBlock")).toBe("x ``` y\n");
+  });
+
+  it("wraps when the selection continues past the fence", () => {
+    const two = "```js\na\n```\n\n```text\nb\n```";
+    expect(run(two, 0, two.length, "codeBlock")).toBe(`~~~\n${two}\n~~~`);
+    const table = "| a |\n| - |\n\n```js\nx\n```";
+    expect(run(table, 0, table.length, "codeBlock")).toBe(`~~~\n${table}\n~~~`);
+  });
+
+  it("does not accept a deeper quote as a closer", () => {
+    const doc = "```\na\n> ```";
+    expect(run(doc, 0, doc.length, "codeBlock")).toBe("a\n> ```");
   });
 
   it("keeps the content of an unclosed fence", () => {

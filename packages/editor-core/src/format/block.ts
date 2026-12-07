@@ -7,6 +7,7 @@ import {
 } from "@codemirror/state";
 
 import {
+  parseLinePrefix,
   renderLinePrefix,
   withHeading,
   withList,
@@ -16,7 +17,7 @@ import {
   type LinePrefix,
 } from "./prefix";
 import { readFormatLines, setextUnderlines, withUnderlinedHeading, type FormatLine } from "./lines";
-import { protectedLines } from "./protected";
+import { closesFence, protectedLines } from "./protected";
 
 interface Change {
   from: number;
@@ -25,8 +26,9 @@ interface Change {
 }
 
 // Markers may be separated by spaces (`* * *`), which `parseLinePrefix` would
-// otherwise strip as a list marker.
-const THEMATIC_BREAK = /^(?:[ \t]*[-*_][ \t]*){3,}$/;
+// otherwise strip as a list marker. Mixed markers are a list item containing a
+// rule (`- * * *`), so the character must repeat.
+const THEMATIC_BREAK = /^[ \t]*([-*_])[ \t]*(?:\1[ \t]*){2,}$/;
 
 const HEADING_LEVELS: Readonly<Record<string, 1 | 2 | 3 | 4 | 5 | 6>> = {
   heading1: 1,
@@ -122,26 +124,42 @@ function fenceRemoval(state: EditorState, lines: readonly FormatLine[]): Transac
       1,
     );
     while (candidate && candidate.name !== "FencedCode") candidate = candidate.parent;
-    if (candidate && candidate.to >= last.from) node = candidate;
+    if (candidate) node = candidate;
   }
   if (!node) return null;
+  // The fence must own the selected tail; otherwise a selection ending in
+  // another block would only lose this fence (prose + a later fence).
+  if (node.to < last.from) return null;
 
   const opening = state.doc.lineAt(node.from);
+  const openingPrefix = parseLinePrefix(opening.text);
+  const quoteDepth = (openingPrefix.quote.match(/>/g) ?? []).length;
   const lastContent = state.doc.lineAt(Math.min(node.to, state.doc.length));
   // An unclosed fence has no closing line: the last content line must stay.
-  // The closer also has to use the opener's character and run length, or
-  // `~~~` above a content line starting with ``` is mistaken for the close.
+  // The closer also has to use the opener's character, run length and quote
+  // nesting, or a content line starting with ``` is mistaken for the close.
   const fence = /([`~])\1{2,}/.exec(opening.text);
   const marker = fence?.[1] ?? "`";
   const run = fence?.[0].length ?? 3;
-  const closed = new RegExp(`^(?:[ \\t]*>[ \\t]*)*[ \\t]*\\${marker}{${run},}[ \\t]*$`).test(
-    lastContent.text,
-  );
+  const closed = closesFence(lastContent.text, quoteDepth, marker, run);
   const closing = closed ? lastContent : null;
   if (closing && opening.number === closing.number) return null;
   // Unclosed fence after leading prose is better re-wrapped than removed:
   // deleting the opener would also delete its info string.
   if (!closing && opening.number !== first.number) return null;
+  // Leading prose is kept (it is not deleted), so only accept it when it is
+  // the same list around the fence: `- item` + `- ```…` removes; prose + a
+  // later fence wraps.
+  if (opening.number > first.number) {
+    let container = node;
+    while (container.parent && container.parent.parent) container = container.parent;
+    const inList = container.name === "BulletList" || container.name === "OrderedList";
+    for (let number = first.number; number < opening.number; number += 1) {
+      const line = state.doc.line(number);
+      if (line.text.trim() === "") continue;
+      if (!inList || line.from < container.from || line.to > container.to) return null;
+    }
+  }
   const deletions = [deleteLine(state.doc, opening.number)];
   if (closing) deletions.push(deleteLine(state.doc, closing.number));
   deletions.sort((a, b) => a.from - b.from);

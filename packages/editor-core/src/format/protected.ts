@@ -25,11 +25,13 @@ const INLINE_HINT = /[\\*_~=`[\]<>]/;
 /** Table/HTML/code markers that make a syntax-tree scan worthwhile. */
 const STRUCTURAL_HINT = /\||<|%|^(?: {4}|\t)/m;
 
-function hasStructuralHints(state: EditorState): boolean {
+function hasStructuralHints(state: EditorState, from: number, to: number): boolean {
   const cached = structuralHintCache.get(state.doc);
-  if (cached !== undefined) return cached;
-  const value = STRUCTURAL_HINT.test(state.doc.toString());
-  structuralHintCache.set(state.doc, value);
+  const whole = from === 0 && to === state.doc.length;
+  if (whole && cached !== undefined) return cached;
+  if (cached === false) return false;
+  const value = STRUCTURAL_HINT.test(state.doc.sliceString(from, to));
+  if (whole) structuralHintCache.set(state.doc, value);
   return value;
 }
 
@@ -68,17 +70,7 @@ function delimiterLines(doc: Text): LineSets {
     if (fence) {
       // Closing fences may repeat the opener's quote container and list
       // indentation, but a list marker inside a fence is content.
-      let body = raw.replace(/^[ \t]*/, "");
-      for (let depth = 0; depth < fence.quoteDepth; depth += 1) {
-        body = body.replace(/^>[ \t]?/, "");
-      }
-      const match = /^(`{3,}|~{3,})/.exec(body);
-      const closes =
-        match !== null &&
-        match[1]!.charAt(0) === fence.char &&
-        match[1]!.length >= fence.run &&
-        body.slice(match[1]!.length).trim() === "";
-      if (closes) {
+      if (closesFence(raw, fence.quoteDepth, fence.char, fence.run)) {
         sets.delimiters.add(number);
         fence = null;
         continue;
@@ -91,7 +83,17 @@ function delimiterLines(doc: Text): LineSets {
     const prefix = parseLinePrefix(raw);
     const body = raw.slice(prefix.end);
     const match = /^(`{3,}|~{3,})/.exec(body);
-    if (match) {
+    // An ATX heading (`# ```js`) and 4-space code (`    ```js`) are not
+    // fences, and a backtick info string may not contain backticks — those are
+    // inline code inside a paragraph/list item.
+    const info = match ? body.slice(match[1]!.length) : "";
+    const indentedCode = /^(?: {4}|\t)/.test(prefix.indent) && !prefix.list && !prefix.quote;
+    if (
+      match &&
+      prefix.heading === null &&
+      !indentedCode &&
+      !(match[1]![0] === "`" && info.includes("`"))
+    ) {
       fence = {
         char: match[1]!.charAt(0),
         run: match[1]!.length,
@@ -109,6 +111,22 @@ function delimiterLines(doc: Text): LineSets {
   }
   for (const number of sets.delimiters) sets.all.add(number);
   return sets;
+}
+
+/** Exactly the opener's quote nesting; indent is free, a list marker inside a fence is content. */
+export function closesFence(text: string, quoteDepth: number, char: string, run: number): boolean {
+  let body = text.replace(/^[ \t]*/, "");
+  for (let depth = 0; depth < quoteDepth; depth += 1) {
+    if (!body.startsWith(">")) return false;
+    body = body.slice(1).replace(/^[ \t]?/, "");
+  }
+  const match = /^(`{3,}|~{3,})/.exec(body);
+  return (
+    match !== null &&
+    match[1]!.charAt(0) === char &&
+    match[1]!.length >= run &&
+    body.slice(match[1]!.length).trim() === ""
+  );
 }
 
 /** Nodes whose whole source must not receive line prefixes or markers. */
@@ -141,7 +159,11 @@ export function protectedLines(
   const endPos = state.doc.line(Math.max(1, Math.min(last, state.doc.lines))).to;
   // Enough for the selected span, capped like `treeAt`; 50 ms cannot cover a
   // multi-megabyte select-all and would leave every table unguarded.
-  const needsTree = hasStructuralHints(state);
+  // The tree only has to cover the selection: a table at the top of a long
+  // document must not make a single tail command parse the whole file.
+  const hintFrom = state.doc.line(Math.max(1, first - 2)).from;
+  const hintTo = state.doc.line(Math.min(state.doc.lines, last + 2)).to;
+  const needsTree = hasStructuralHints(state, hintFrom, hintTo);
   let tree =
     providedTree && providedTree.length >= endPos
       ? providedTree
