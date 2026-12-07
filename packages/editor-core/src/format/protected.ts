@@ -95,19 +95,25 @@ function contentColumn(prefix: ReturnType<typeof parseLinePrefix>, text: string)
  */
 function listContentIndent(doc: Text, lineNumber: number, content: number): number | null {
   const stop = Math.max(1, lineNumber - 5_000);
+  let sawBlank = false;
+  let minNonList = Infinity;
   for (let number = lineNumber - 1; number >= stop; number -= 1) {
     const text = doc.line(number).text;
-    if (text.trim() === "") continue;
+    if (text.trim() === "") {
+      // Lazy paragraph continuations need no indent, but after a blank the
+      // line must reach the item's content indent to stay inside it.
+      sawBlank = true;
+      continue;
+    }
     const prefix = parseLinePrefix(text);
     const indent = indentColumns(prefix.indent) + prefix.quote.length;
     if (prefix.list) {
       const start = indent + indentColumns(`${prefix.list.marker}${prefix.list.gap}`);
-      if (start <= content) return start;
-      continue;
+      if (sawBlank && minNonList < start) return null;
+      return start <= content ? start : null;
     }
-    if (indent >= content) continue;
-    // A top-level paragraph/heading ends the list; indented or quoted lines
-    // may be item continuations, so keep walking past them.
+    minNonList = Math.min(minNonList, indent);
+    // A top-level line outside any list can never continue one.
     if (indent === 0) return null;
   }
   return null;
@@ -178,13 +184,19 @@ function delimiterLines(doc: Text): LineSets {
     // inline code inside a paragraph/list item.
     const info = match ? body.slice(match[1]!.length) : "";
     const content = contentColumn(prefix, raw);
-    const listIndent = prefix.list ? null : listContentIndent(doc, number, content);
+    const maybeIndented = content >= 4 && !prefix.list && !prefix.quote;
+    // Only real fence candidates need the (linearly backtracking) list lookup;
+    // it also supplies the opener indent used by closer matching below.
+    const listIndent =
+      match && prefix.heading === null && !prefix.list
+        ? listContentIndent(doc, number, content)
+        : null;
     const markerBase = prefix.list
       ? indentColumns(prefix.indent) +
         prefix.quote.length +
         indentColumns(`${prefix.list.marker}${prefix.list.gap}`)
       : null;
-    const indentedCode = content >= 4 && !prefix.list && !prefix.quote && listIndent === null;
+    const indentedCode = maybeIndented && listIndent === null;
     if (
       match &&
       prefix.heading === null &&
