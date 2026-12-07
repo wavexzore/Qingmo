@@ -12,3 +12,7 @@ third_party
 packages/shared/src/generated
 src-tauri/linux/*.hbs
 src-tauri/vendor
+
+# Parallel-session probe files
+**/__probe*.test.ts
+bench/zz-*.bench.ts
