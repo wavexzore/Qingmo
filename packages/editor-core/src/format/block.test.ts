@@ -381,6 +381,18 @@ describe("code blocks", () => {
     );
   });
 
+  it("keeps lazy continuations before a blank inside the list", () => {
+    for (const doc of [
+      "1. item\n  lazy\n\n    ```\n    code\n    ```\n",
+      "- item\ncode\n\n    ```\n    code\n    ```\n",
+    ]) {
+      const state = createEditorState({ doc, selection: { anchor: 0, head: doc.length } });
+      expect([...protectedLines(state, 4, 6)].sort((a, b) => a - b)).toEqual([4, 5, 6]);
+      const fence = doc.split("\n").slice(3, 6);
+      expect(state.update(applyBlockFormat(state, "heading2")!).state.doc.toString().split("\n").slice(3, 6)).toEqual(fence);
+    }
+  });
+
   it("removes a fence opened behind a list marker", () => {
     expect(run("- item\n- ```\n  code\n  ```", 0, 24, "codeBlock")).toBe("- item\n  code\n");
   });
