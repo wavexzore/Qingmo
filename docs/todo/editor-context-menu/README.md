@@ -196,7 +196,7 @@ blocker_policy: "遇到 blocked 时记录 B-###、失败证据、已尝试方案
 | T-007 | 剪贴板 IPC/插件 | done | Q-003 | clipboard 端口/fake/插件；`security_config` 7/7 | port/fake/tauri/capability |
 | T-008 | 命令注册、menu 元数据、i18n/快捷键 | done | T-004/T-005/T-006 | `formatCommands.test.ts` 等 | 单一命令源 |
 | T-009 | 右键菜单组件与守卫 | done | T-000/T-001/T-006/T-008 | `editor-context-menu.test.tsx` 7 条 | 集成/键盘/a11y，视觉对齐原型 |
-| T-010 | E2E、真机、全量验证与回填 | done | T-002/T-007/T-009/T-011 | C-004 6/6、C-005 2/2、C-999 | 全部质量门 |
+| T-010 | E2E、真机、全量验证与回填 | done | T-002/T-007/T-009/T-011 | C-004 9/9、C-005 2/2、C-999 | 全部质量门 |
 | T-011 | 选区悬浮格式栏 | done | T-000/T-008/T-009 | `selection-toolbar.test.tsx` 17 条 | 触发/定位/互斥/测试 |
 
 状态值只允许：`todo`、`in_progress`、`blocked`、`done`、`skipped`。
