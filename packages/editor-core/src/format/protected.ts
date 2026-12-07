@@ -51,6 +51,31 @@ export function hasInlineHints(state: EditorState): boolean {
  * Delimiters and content stay apart: inline commands may bold a content line
  * inside a fence but not the ```` ``` ```` line itself.
  */
+function indentColumns(indent: string): number {
+  let columns = 0;
+  for (const char of indent) columns = char === "\t" ? columns + 4 - (columns % 4) : columns + 1;
+  return columns;
+}
+
+/**
+ * Four-space lines are usually indented code, but inside a list item the item's
+ * content indent is already consumed, so `1. item\n    ````
+ * is a fence. Walk back to the nearest shallower line and require it to be a
+ * list whose content starts at or before this line's indent.
+ */
+function isListContinuation(doc: Text, lineNumber: number, indent: number): boolean {
+  for (let number = lineNumber - 1; number >= 1; number -= 1) {
+    const text = doc.line(number).text;
+    if (text.trim() === "") continue;
+    const prefix = parseLinePrefix(text);
+    const previous = indentColumns(prefix.indent);
+    if (previous >= indent) continue;
+    if (!prefix.list) return false;
+    return previous + indentColumns(`${prefix.list.marker}${prefix.list.gap}`) <= indent;
+  }
+  return false;
+}
+
 function delimiterLines(doc: Text): LineSets {
   const cached = lineCache.get(doc);
   if (cached) return cached;
@@ -87,7 +112,12 @@ function delimiterLines(doc: Text): LineSets {
     // fences, and a backtick info string may not contain backticks — those are
     // inline code inside a paragraph/list item.
     const info = match ? body.slice(match[1]!.length) : "";
-    const indentedCode = /^(?: {4}|\t)/.test(prefix.indent) && !prefix.list && !prefix.quote;
+    const indent = indentColumns(prefix.indent);
+    const indentedCode =
+      indent >= 4 &&
+      !prefix.list &&
+      !prefix.quote &&
+      !isListContinuation(doc, number, indent);
     if (
       match &&
       prefix.heading === null &&

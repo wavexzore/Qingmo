@@ -301,6 +301,20 @@ describe("code blocks", () => {
     }
   });
 
+  it("treats four-space and tab fences in a list as fences", () => {
+    for (const doc of [
+      "1. item\n    ```js\n    code\n    ```\n",
+      "- item\n\t```js\n\tcode\n\t```\n",
+      "1. item\n\n    ```js\n    code\n    ```\n",
+    ]) {
+      const state = createEditorState({ doc });
+      expect([...protectedLines(state, 1, state.doc.lines)].sort((a, b) => a - b)).not.toContain(1);
+      const spec = applyBlockFormat(state, "heading2");
+      const lines = state.update(spec!).state.doc.toString().split("\n");
+      expect(lines.slice(1, 4)).toEqual(doc.split("\n").slice(1, 4));
+    }
+  });
+
   it("does not treat headings, inline code or indented code as fence openers", () => {
     for (const doc of ["# ```js\n\n## A\n", "- ```a``` b\n\n## A\n", "```a``` b\n\n## A\n"]) {
       const state = createEditorState({ doc });
