@@ -4,23 +4,21 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  DEFAULT_EDITOR_UI_COPY,
-  PREVIEW_FULL_MAX_UNITS,
-  PREVIEW_PARTIAL_MAX_UNITS,
-  MAX_LINE_UNITS,
-  buildLivePreviewDecorations,
-  codeBlockPreview,
-  collectDecorationSpecs,
   createEditorState,
-  imageSrcResolver,
-  livePreviewPlugin,
   setEditorUiCopyEffect,
   setImageSrcResolverEffect,
   setReadOnlyEffect,
+} from "../createEditor";
+import { DEFAULT_EDITOR_UI_COPY, type EditorUiCopy } from "../i18n";
+import { MAX_LINE_UNITS, PREVIEW_FULL_MAX_UNITS, PREVIEW_PARTIAL_MAX_UNITS } from "../limits";
+import { codeBlockPreview } from "../live-preview/code-blocks";
+import { imageSrcResolver } from "../live-preview/image-src";
+import { buildLivePreviewDecorations, livePreviewPlugin } from "../live-preview/plugin";
+import {
+  collectDecorationSpecs,
   type DecorationSpec,
-  type EditorUiCopy,
   type LivePreviewWidgetSpec,
-} from "../index";
+} from "../live-preview/specs";
 
 const zhCopy: EditorUiCopy = {
   ...DEFAULT_EDITOR_UI_COPY,

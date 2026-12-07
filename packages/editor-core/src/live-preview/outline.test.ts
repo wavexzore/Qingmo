@@ -4,17 +4,16 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
 
+import { createEditorState } from "../createEditor";
+import { OUTLINE_SAFETY_MAX_ENTRIES, OUTLINE_SCAN_MAX_UNITS } from "../limits";
+import { readDetailsRanges } from "../live-preview/details-range";
 import {
-  OUTLINE_SAFETY_MAX_ENTRIES,
-  OUTLINE_SCAN_MAX_UNITS,
   buildHeadingOutline,
-  createEditorState,
   headingOutline,
-  readDetailsRanges,
   readHeadingOutline,
   sameHeadingOutline,
   type HeadingOutlineState,
-} from "../index";
+} from "../live-preview/outline";
 
 function stateFor(doc: string) {
   let state = createEditorState({ doc });

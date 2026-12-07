@@ -4,18 +4,17 @@ import { EditorView, keymap } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 
 import {
-  codeLanguages,
   createEditorState,
-  languageForFilename,
   modeCompartment,
   normalizeLineEndings,
-  qingmoEditorTheme,
   readOnlyCompartment,
   setModeEffect,
   setPlaceholderEffect,
   setReadOnlyEffect,
   setThemeEffect,
-} from "./index";
+} from "./createEditor";
+import { codeLanguages, languageForFilename } from "./extensions/languages";
+import { qingmoEditorTheme } from "./extensions/theme";
 
 describe("line-ending contract", () => {
   it("normalizes CRLF and lone CR to LF and leaves other characters alone", () => {
