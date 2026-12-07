@@ -149,6 +149,10 @@ export interface IpcPort {
    * whitelist; the webview only supplies the destination.
    */
   appOpenExternal(href: string): Promise<void>;
+  /** Reads plain text from the system clipboard via the native plugin. */
+  clipboardReadText(): Promise<string>;
+  /** Writes plain text to the system clipboard via the native plugin. */
+  clipboardWriteText(text: string): Promise<void>;
   /** Persisted view state for a named document; `null` when unknown. */
   sessionViewStateGet(path: string, docToken?: string): Promise<EditorViewState | null>;
   sessionViewStateSet(path: string, state: EditorViewStateInput, docToken?: string): Promise<void>;

@@ -76,6 +76,18 @@ export const common = {
 } as const;
 
 export const editor = {
+  toolbar: {
+    label: "Inline formatting",
+    more: "More",
+  },
+  contextMenu: {
+    label: "Format",
+    editLink: "Edit link",
+    insertLink: "Insert link",
+    clipboardError: "Clipboard unavailable; use ⇧right-click for the native menu",
+    editStale: "Document changed; copied text was not cut",
+    clipboardEmpty: "Clipboard is empty",
+  },
   empty: {
     title: "Untitled",
     placeholder: "Start writing…",
@@ -168,11 +180,11 @@ export const editor = {
     close: "Close outline",
     item: "Level {{level}} heading: {{text}}",
     empty: "This document has no headings",
-    emptySize: "No headings in the first 200k UTF-16 units",
+    emptySize: "No headings in the first {{units}} UTF-16 units",
     generating: "Generating outline… (large documents can take longer; scroll or edit to continue)",
     generatingPanel: "Showing the first {{shown}} of {{total}} items; still generating…",
     error: "Outline unavailable",
-    limitSize: "The document exceeds 200k UTF-16 units; only prefix headings are shown",
+    limitSize: "The document exceeds {{units}} UTF-16 units; only prefix headings are shown",
     limitCount: "There are more than {{count}} headings; only the first {{count}} are kept",
     limitPanel: "Showing the first {{shown}} of {{total}} items",
   },
@@ -304,6 +316,7 @@ export const errors = {
   PERMISSION_DENIED: "You do not have permission to read or write this file.",
   READ_ONLY: "This document is read-only.",
   BUSY: "The previous operation is still running. Try again shortly.",
+  UNAVAILABLE: "This action is not available in the current state.",
   IO: "An error occurred while reading or writing the file.",
   CANCELLED: "The operation was cancelled.",
   UPDATE_CHECK_FAILED: "Could not check for updates. Try again later.",
@@ -493,6 +506,43 @@ export const settings = {
 } as const;
 
 export const commandLabels = {
+  format: {
+    bold: "Bold",
+    italic: "Italic",
+    strike: "Strikethrough",
+    inlineCode: "Inline code",
+    highlight: "Highlight",
+    clear: "Clear formatting",
+    paragraph: "Paragraph",
+    heading1: "Heading 1",
+    heading2: "Heading 2",
+    heading3: "Heading 3",
+    heading4: "Heading 4",
+    heading5: "Heading 5",
+    heading6: "Heading 6",
+    quote: "Blockquote",
+    codeBlock: "Code block",
+    bulletList: "Bulleted list",
+    orderedList: "Numbered list",
+    taskList: "Task list",
+    noList: "Remove list",
+    link: "Link",
+    paragraphMenu: "Paragraph",
+    listMenu: "List",
+  },
+  clipboard: {
+    cut: "Cut",
+    copy: "Copy",
+    paste: "Paste",
+    selectAll: "Select all",
+  },
+  link: {
+    open: "Open link",
+    copy: "Copy link address",
+  },
+  editor: {
+    contextMenu: "Format menu",
+  },
   file: {
     new: "New file",
     open: "Open file",
@@ -525,6 +575,8 @@ export const commandLabels = {
     workspace: "Workspace",
     view: "View",
     app: "Application",
+    format: "Format",
+    clipboard: "Clipboard",
   },
   palette: {
     title: "Command palette",
@@ -577,6 +629,7 @@ export const logs = {
     openFailed: "Could not open the log folder. Try again later.",
     loadFailed: "Could not read logs. Try again later.",
     copied: "Copied this entry",
+    copyFailed: "Copy failed; select the entry and copy manually",
   },
 } as const;
 

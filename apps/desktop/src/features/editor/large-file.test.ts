@@ -6,26 +6,17 @@ import type { FilePayload } from "@qingmo/shared";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { EditorSession } from "./EditorSession";
-
-const MIB = 1024 * 1024;
-
-function payload(overrides: Partial<FilePayload> = {}): FilePayload {
-  return {
+import { filePayload } from "./testing/filePayload";
+const payload = (overrides: Partial<FilePayload> = {}) =>
+  filePayload({
     docToken: "token-large",
     path: "/docs/large.md",
     text: "# Title\n\nbody\n",
-    format: { encoding: "utf8", hasBom: false, eol: "lf" },
-    mixedEol: false,
     hash: "hash-large",
-    size: 14,
-    textUnits: 14,
-    mtimeMs: 1,
-    readOnly: false,
-    readOnlyReason: null,
     ...overrides,
-  };
-}
+  });
 
+const MIB = 1024 * 1024;
 function textPayload(units: number, prefix = ""): FilePayload {
   const text = `${prefix}${"a".repeat(Math.max(0, units - prefix.length))}`;
   return payload({ text, textUnits: text.length, size: text.length });

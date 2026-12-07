@@ -15,6 +15,7 @@ import { FakeLogPort } from "../../lib/log/fake";
 import { FakeUpdatePort } from "../../lib/update/fake";
 import { THEME_STORAGE_KEY, uiStore } from "../../stores/uiStore";
 import { commandRegistry } from "../commands/CommandRegistry";
+import { MENU_ACTIONS } from "../editor/format/formatCommands";
 import { DocumentSessionProvider, useDocumentSession } from "../editor/DocumentSessionContext";
 import type { EditorSession } from "../editor/EditorSession";
 import { sidebarDockStore } from "./sidebarDockStore";
@@ -202,6 +203,8 @@ describe("openFile", () => {
       appSetLivePreview: vi.fn(),
       appApplyLocale: vi.fn(),
       appOpenExternal: vi.fn(),
+      clipboardReadText: vi.fn(async () => ""),
+      clipboardWriteText: vi.fn(async () => undefined),
       sessionViewStateGet: vi.fn(),
       sessionViewStateSet: vi.fn(),
       sessionDraftWrite: vi.fn(),
@@ -546,7 +549,12 @@ describe("blank editor -> editor open flow", () => {
 
     expect(await screen.findByRole("dialog", { name: "命令面板" })).toBeInTheDocument();
     const options = screen.getAllByRole("option");
-    expect(options).toHaveLength(10);
+    expect(options.length).toBeGreaterThanOrEqual(27);
+    const paletteIds = options.map((option) => option.getAttribute("data-command-id"));
+    const linkOnly = new Set(["editor.openLink", "editor.copyLink"]);
+    for (const id of Object.keys(MENU_ACTIONS)) {
+      if (!linkOnly.has(id)) expect(paletteIds).toContain(id);
+    }
     expect(options.map((option) => option.textContent)).toEqual(
       expect.arrayContaining([
         expect.stringContaining("新建文件"),
@@ -556,6 +564,7 @@ describe("blank editor -> editor open flow", () => {
         expect.stringContaining("切换大纲"),
         expect.stringContaining("切换实时预览"),
         expect.stringContaining("切换主题"),
+        expect.stringContaining("加粗"),
         expect.stringContaining("检查更新"),
       ]),
     );
@@ -586,7 +595,7 @@ describe("blank editor -> editor open flow", () => {
     const saved = await commandRegistry.execute("file.save");
     expect(saved.ok).toBe(false);
     if (!saved.ok) {
-      expect(saved.error.code).toBe("BUSY");
+      expect(saved.error.code).toBe("UNAVAILABLE");
     }
   });
 
@@ -604,7 +613,7 @@ describe("blank editor -> editor open flow", () => {
     const toggled = await commandRegistry.execute("view.toggleLivePreview");
     expect(toggled.ok).toBe(false);
     if (!toggled.ok) {
-      expect(toggled.error.code).toBe("BUSY");
+      expect(toggled.error.code).toBe("UNAVAILABLE");
     }
   }, 20_000);
 

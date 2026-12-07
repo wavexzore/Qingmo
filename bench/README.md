@@ -50,7 +50,13 @@ BENCH_SKIP_RUST=1 pnpm bench
 
 10/16 MiB 默认关闭 Live Preview（`PREVIEW_PARTIAL_MAX_UNITS = 2_000_000`，只有 source 档关闭），所以 `decorate_ms` 记为 `skipped`、装饰规格为 0，而不是伪造一个全量装饰耗时。`open_ms` 对大文件只是状态创建；真实首屏以手动 Tauri 的 AX 上界为准。
 
-1 MiB（1,048,576 UTF-16 units）落在 **partial** 档（`200_000 < units ≤ 2_000_000`）：行内装饰仍运行，11 个块级组件关闭。不要把 1 MiB 的数字当作 full 档基线。
+1 MiB（1,048,576 UTF-16 units）落在 **partial** 档（`400_000 < units ≤ 2_000_000`）：行内装饰仍运行，11 个块级组件关闭。不要把 1 MiB 的数字当作 full 档基线。
+
+full 档上限自 v0.1.6 起由 200,000 提到 400,000（240 KB 的逐端点接口文档会刚好越过旧上限，导致全部表格退回源码）。实测同类文档每次按键：199k 17.8 ms、399k 40.2 ms、401k（partial）8.4 ms，关闭 Live Preview 为 5.9 ms；块字段成本随文档内表格总数增长（399k 下 40 张表 5.2 ms、250 张表 13.9 ms）。块字段目前每次按键全量重建，增量更新尚未实现。
+
+格式命令另有基线：`applyInlineFormat(state, "bold")` 全选 399k 文档（19 937 行）曾因逐 item `sort()` 退化到 15 226 ms，把排序提到循环外后为 28.9 ms；5 000 行全选 24 980 ms → 16.6 ms（另一个 `ensureSyntaxTree`/段的热点同批修掉）。
+
+最近一次完整运行见 `bench/results/2026-12-07.md`。R10 的 `bench/formatting.bench.ts` 按形状记录 `coldMs`（裸文本上首次全选，含解析）、`p50/p95`（树已覆盖全篇后的命令本身）与 `updateMs`（构造事务）。当前参考（Apple M3 Max / Node 26，2026-12-07）：plain-20k 46 / 24 / 0.2 ms，markup-20k 266 / 112 / 0.2 ms，pipes-10k 459 / 53 / 0.1 ms。399k 行/4.28 MB 单段纯文本全选加粗冷/热约 0.65 s / 0.62 s（目标 100 ms 仍未达到），`readFormatState` 同文档约 1.4 s；20k 行 markup 形态热约 112 ms。100 光标加粗由 34.2 s 降到 234 ms、读状态 52.2 s 降到 3 ms（两者均由多次解析改为共享一次）。
 
 ## 真实 Tauri 手动记录
 

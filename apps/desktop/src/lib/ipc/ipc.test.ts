@@ -59,7 +59,7 @@ beforeEach(() => {
 
 describe("AppError normalization", () => {
   it("lists every generated error code exactly once", () => {
-    expect(APP_ERROR_CODES).toHaveLength(24);
+    expect(APP_ERROR_CODES).toHaveLength(25);
     expect(new Set(APP_ERROR_CODES).size).toBe(APP_ERROR_CODES.length);
     for (const code of APP_ERROR_CODES) {
       expect(isAppErrorCode(code)).toBe(true);
@@ -577,6 +577,24 @@ describe("FakeIpc", () => {
     await ipc.appApplyLocale(request);
 
     expect(ipc.localeCalls).toEqual([request]);
+  });
+
+  it("stores clipboard text and counts reads and writes", async () => {
+    const ipc = new FakeIpc();
+    ipc.setClipboard("seed");
+    await expect(ipc.clipboardReadText()).resolves.toBe("seed");
+    await ipc.clipboardWriteText("next");
+    await expect(ipc.clipboardReadText()).resolves.toBe("next");
+    expect(ipc.clipboardReadCalls).toBe(2);
+    expect(ipc.clipboardWriteCalls).toBe(1);
+    expect(ipc.clipboardWrites).toEqual(["next"]);
+  });
+
+  it("injects clipboard failures through the generic fake switches", async () => {
+    const ipc = new FakeIpc();
+    ipc.failNext("clipboard.readText");
+    await expect(ipc.clipboardReadText()).rejects.toMatchObject({ code: "IO" });
+    await expect(ipc.clipboardReadText()).resolves.toBe("");
   });
 
   it("round-trips view state and drafts with the Rust clamp semantics", async () => {

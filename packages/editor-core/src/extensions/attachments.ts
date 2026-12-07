@@ -37,6 +37,12 @@ export function attachments(options: AttachmentsOptions): Extension {
     if (files.length === 0) {
       return false;
     }
+    // Read-only documents have no save path (no dirty, no autosave, no draft),
+    // so an image inserted here would silently vanish on close while its asset
+    // was already written to disk. Refuse before uploading.
+    if (view.state.readOnly) {
+      return false;
+    }
     void (async () => {
       try {
         const markdown = await options.onImageFiles(files);
@@ -58,16 +64,19 @@ export function attachments(options: AttachmentsOptions): Extension {
       if (files.length === 0) {
         return false;
       }
+      // Read-only refuses before uploading; let the native paste proceed then.
+      if (!insert(view, files)) return false;
       event.preventDefault();
-      return insert(view, files);
+      return true;
     },
     drop(event, view) {
       const files = imageFiles(event.dataTransfer);
       if (files.length === 0) {
         return false;
       }
+      if (!insert(view, files)) return false;
       event.preventDefault();
-      return insert(view, files);
+      return true;
     },
   });
 }

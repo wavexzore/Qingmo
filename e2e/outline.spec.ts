@@ -329,10 +329,10 @@ test("E2E-009: front matter, closed details and fenced code stay out of the outl
   await expect(panel(page)).toHaveAttribute("data-outline-count", "5");
 });
 
-test("E2E-011: a 210k document reports the size limit and stays editable", async ({ page }) => {
-  const filler = "filler line for the large outline document\n".repeat(5_000);
+test("E2E-011: a 410k document reports the size limit and stays editable", async ({ page }) => {
+  const filler = "filler line for the large outline document\n".repeat(9_800);
   const text = `# Top\n\n## Early\n\n${filler}${"x".repeat(10_001)}# Beyond the scan window\n`;
-  expect(text.length).toBeGreaterThan(200_000);
+  expect(text.length).toBeGreaterThan(400_000);
 
   await openApp(page, [{ path: "/docs/outline-large.md", text }]);
   await openSeededFile(page, "outline-large.md");
@@ -340,7 +340,7 @@ test("E2E-011: a 210k document reports the size limit and stays editable", async
   await expect(panel(page)).toBeVisible();
   await expect(panel(page)).toHaveAttribute("data-outline-limit", "size", { timeout: 15_000 });
   await expect(panel(page)).toHaveAttribute("data-outline-status", "partial");
-  await expect(panel(page)).toContainText("200k");
+  await expect(panel(page)).toContainText("400000");
 
   await editorContent(page).click();
   await page.keyboard.type("z");

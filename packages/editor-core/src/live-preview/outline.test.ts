@@ -4,17 +4,16 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
 
+import { createEditorState } from "../createEditor";
+import { OUTLINE_SAFETY_MAX_ENTRIES, OUTLINE_SCAN_MAX_UNITS } from "../limits";
+import { readDetailsRanges } from "../live-preview/details-range";
 import {
-  OUTLINE_SAFETY_MAX_ENTRIES,
-  OUTLINE_SCAN_MAX_UNITS,
   buildHeadingOutline,
-  createEditorState,
   headingOutline,
-  readDetailsRanges,
   readHeadingOutline,
   sameHeadingOutline,
   type HeadingOutlineState,
-} from "../index";
+} from "../live-preview/outline";
 
 function stateFor(doc: string) {
   let state = createEditorState({ doc });
@@ -109,9 +108,9 @@ describe("headingOutline", () => {
     expect(outline.limitReason).toBe("count");
   });
 
-  it("limits a large document to the 200k prefix and reports size only when the tree covers it", () => {
+  it("limits a large document to the 400k prefix and reports size only when the tree covers it", () => {
     const prefix = "# Start\n\n";
-    const doc = `${prefix}${"x".repeat(OUTLINE_SCAN_MAX_UNITS)}# At 200k+\n`;
+    const doc = `${prefix}${"x".repeat(OUTLINE_SCAN_MAX_UNITS)}# At 400k+\n`;
     const state = stateFor(doc);
     const outline = readHeadingOutline(state);
 
@@ -190,5 +189,12 @@ describe("headingOutline", () => {
       view.destroy();
       parent.remove();
     }
+  });
+});
+
+describe("outline limits", () => {
+  it("tracks the preview full tier so the two bounds cannot drift", async () => {
+    const limits = await import("../limits");
+    expect(limits.OUTLINE_SCAN_MAX_UNITS).toBe(limits.PREVIEW_FULL_MAX_UNITS);
   });
 });

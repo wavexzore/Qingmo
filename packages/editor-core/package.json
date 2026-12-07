@@ -1,6 +1,6 @@
 {
   "name": "@qingmo/editor-core",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -26,6 +26,7 @@
     "@codemirror/search": "6.7.2",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.43.15",
+    "@lezer/common": "1.5.4",
     "@lezer/highlight": "1.2.5",
     "@lezer/markdown": "1.8.1",
     "@qingmo/shared": "workspace:*",

@@ -9,27 +9,19 @@ import { FakeIpc, fakeHash } from "../../../lib/ipc/fake";
 import type { IpcPort } from "../../../lib/ipc/port";
 import { EditorSession, UNTITLED_DOC_TOKEN } from "../EditorSession";
 import { SaveCoordinator, SAVE_DEBOUNCE_MS, SAVE_MAX_WAIT_MS } from "./SaveCoordinator";
-
-const PATH = "/docs/note.md";
-
-function payload(overrides: Partial<FilePayload> = {}): FilePayload {
+import { filePayload } from "../testing/filePayload";
+const payload = (overrides: Partial<FilePayload> = {}) => {
   const text = overrides.text ?? "hello\n";
-  return {
-    docToken: "token-1",
+  return filePayload({
     path: PATH,
-    text,
-    format: { encoding: "utf8", hasBom: false, eol: "lf" },
-    mixedEol: false,
     hash: fakeHash(text),
     size: new TextEncoder().encode(text).length,
-    textUnits: text.length,
-    mtimeMs: 1,
-    readOnly: false,
-    readOnlyReason: null,
     ...overrides,
-  };
-}
+    text,
+  });
+};
 
+const PATH = "/docs/note.md";
 interface Harness {
   ipc: FakeIpc;
   session: EditorSession;

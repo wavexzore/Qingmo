@@ -89,6 +89,53 @@ describe("useCommandKeybindings", () => {
     await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
   });
 
+  it("matches extra keybindings as well as the primary accelerator", async () => {
+    const registry = createRegistry();
+    const run = vi.fn();
+    registry.register({
+      id: "editor.contextMenu",
+      titleKey: "commands:editor.contextMenu",
+      category: "commands:category.app",
+      extraKeybindings: ["Shift+F10"],
+      run,
+    });
+    render(<Harness options={{ registry }} />);
+
+    const event = keydown({ key: "F10", shiftKey: true });
+    window.dispatchEvent(event);
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("keeps Mod+B for bold and the remapped Mod+\\ for the sidebar", async () => {
+    const registry = createRegistry();
+    const bold = vi.fn();
+    const sidebar = vi.fn();
+    registry.register({
+      id: "format.bold",
+      titleKey: "commands:format.bold",
+      category: "commands:category.format",
+      keybinding: "Mod+B",
+      run: bold,
+    });
+    registry.register({
+      id: "workspace.toggleSidebar",
+      titleKey: "commands:workspace.toggleSidebar",
+      category: "commands:category.workspace",
+      keybinding: "Mod+\\",
+      run: sidebar,
+    });
+    render(<Harness options={{ registry }} />);
+
+    window.dispatchEvent(keydown({ key: "b", ctrlKey: true }));
+    await waitFor(() => expect(bold).toHaveBeenCalledTimes(1));
+    expect(sidebar).not.toHaveBeenCalled();
+
+    window.dispatchEvent(keydown({ key: "\\", ctrlKey: true }));
+    await waitFor(() => expect(sidebar).toHaveBeenCalledTimes(1));
+    expect(bold).toHaveBeenCalledTimes(1);
+  });
+
   it("reads the registry at event time, so late registrations work", async () => {
     const registry = createRegistry();
     render(<Harness options={{ registry }} />);

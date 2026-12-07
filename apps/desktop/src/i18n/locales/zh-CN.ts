@@ -74,6 +74,18 @@ export const common = {
 } as const;
 
 export const editor = {
+  toolbar: {
+    label: "行内格式",
+    more: "更多",
+  },
+  contextMenu: {
+    label: "格式",
+    editLink: "编辑链接",
+    insertLink: "插入链接",
+    clipboardError: "剪贴板不可用，可用 ⇧右键 打开原生菜单",
+    editStale: "文档已变化，剪贴板内容未删除",
+    clipboardEmpty: "剪贴板为空",
+  },
   empty: {
     title: "未命名",
     placeholder: "开始写作…",
@@ -162,11 +174,11 @@ export const editor = {
     close: "关闭大纲",
     item: "{{level}} 级标题：{{text}}",
     empty: "本文档没有标题",
-    emptySize: "前 200k 个 UTF-16 单元内没有标题",
+    emptySize: "前 {{units}} 个 UTF-16 单元内没有标题",
     generating: "正在生成大纲…（大文档可能需要更久；滚动或编辑后会继续）",
     generatingPanel: "仅显示前 {{shown}} 条（共 {{total}} 条），正在生成…",
     error: "大纲暂不可用",
-    limitSize: "文档超过 200k 个 UTF-16 单元，仅显示前缀标题",
+    limitSize: "文档超过 {{units}} 个 UTF-16 单元，仅显示前缀标题",
     limitCount: "标题超过 {{count}} 条，仅保留前 {{count}} 条",
     limitPanel: "仅显示前 {{shown}} 条（共 {{total}} 条）",
   },
@@ -297,6 +309,7 @@ export const errors = {
   PERMISSION_DENIED: "没有读取或写入该文件的权限。",
   READ_ONLY: "当前文档为只读，无法保存。",
   BUSY: "上一个操作尚未完成，请稍后再试。",
+  UNAVAILABLE: "当前状态不支持该操作。",
   IO: "读写文件时发生错误。",
   CANCELLED: "操作已取消。",
   UPDATE_CHECK_FAILED: "检查更新失败，请稍后重试。",
@@ -483,6 +496,43 @@ export const settings = {
 } as const;
 
 export const commandLabels = {
+  format: {
+    bold: "加粗",
+    italic: "斜体",
+    strike: "删除线",
+    inlineCode: "行内代码",
+    highlight: "高亮",
+    clear: "清除格式",
+    paragraph: "正文",
+    heading1: "标题 1",
+    heading2: "标题 2",
+    heading3: "标题 3",
+    heading4: "标题 4",
+    heading5: "标题 5",
+    heading6: "标题 6",
+    quote: "引用",
+    codeBlock: "代码块",
+    bulletList: "无序列表",
+    orderedList: "有序列表",
+    taskList: "任务列表",
+    noList: "取消列表",
+    link: "链接",
+    paragraphMenu: "段落",
+    listMenu: "列表",
+  },
+  clipboard: {
+    cut: "剪切",
+    copy: "复制",
+    paste: "粘贴",
+    selectAll: "全选",
+  },
+  link: {
+    open: "打开链接",
+    copy: "复制链接地址",
+  },
+  editor: {
+    contextMenu: "格式菜单",
+  },
   file: {
     new: "新建文件",
     open: "打开文件",
@@ -515,6 +565,8 @@ export const commandLabels = {
     workspace: "工作区",
     view: "视图",
     app: "应用",
+    format: "格式",
+    clipboard: "剪贴板",
   },
   palette: {
     title: "命令面板",
@@ -564,6 +616,7 @@ export const logs = {
     openFailed: "无法打开日志目录，请稍后重试。",
     loadFailed: "读取日志失败，请稍后重试。",
     copied: "已复制这一条",
+    copyFailed: "复制失败，请手动选中后复制",
   },
 } as const;
 

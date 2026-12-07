@@ -68,6 +68,8 @@ fn capability_contains_only_expected_permissions() {
             "allow-app-set-live-preview",
             "allow-app-apply-locale",
             "allow-app-open-external",
+            "clipboard-manager:allow-read-text",
+            "clipboard-manager:allow-write-text",
             "allow-app-update-status",
             "allow-app-update-check",
             "allow-app-update-download",
@@ -87,6 +89,10 @@ fn capability_contains_only_expected_permissions() {
             "allow-app-settings-open",
         ]
     );
+
+    // The plugin default also grants `clear` and `read-image`; both texts go
+    // through explicit commands, so the narrower pair must stay the only grant.
+    assert!(!permissions.contains(&"clipboard-manager:default"));
 
     let forbidden_prefixes = [
         "fs:", "shell:", "http:", "store:", "sql:", "dialog:", "path:", "menu:", "tray:", "image:",

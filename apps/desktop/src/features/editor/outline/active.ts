@@ -1,3 +1,4 @@
+import { OUTLINE_SCAN_MAX_UNITS } from "@qingmo/editor-core";
 import type { HeadingOutlineEntry, HeadingOutlineState } from "@qingmo/editor-core";
 
 /** Returns the last visible heading at or before `cursorLine`, or -1. */
@@ -51,7 +52,7 @@ export function outlineStatusHint(
     return t("editor:outline.error");
   }
   if (outline.limitReason === "size") {
-    return t("editor:outline.limitSize");
+    return t("editor:outline.limitSize", { units: OUTLINE_SCAN_MAX_UNITS });
   }
   if (outline.limitReason === "count") {
     return t("editor:outline.limitCount", { count: outline.entries.length });

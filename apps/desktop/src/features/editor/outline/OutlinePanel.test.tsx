@@ -179,7 +179,7 @@ describe("OutlinePanel", () => {
     first.unmount();
 
     renderPanel(outline({ entries: [], status: "partial", limitReason: "size" }));
-    expect(screen.getByRole("status")).toHaveTextContent("前 200k");
+    expect(screen.getByRole("status")).toHaveTextContent("前 400000");
   });
 
   it("renders an error footer while preserving last-known entries", () => {

@@ -5,6 +5,7 @@ import type { AboutInfo, AboutLink } from "@qingmo/shared";
 
 import { UpdateController } from "../features/update/UpdateController";
 import type { AboutPort } from "../lib/about/port";
+import { writeClipboard } from "../lib/clipboard";
 import type { UpdatePort } from "../lib/update/port";
 
 export interface AboutWindowProps {
@@ -17,25 +18,6 @@ type UpdateTone = "success" | "checking" | "available" | "error";
 interface StatusView {
   tone: UpdateTone;
   label: string;
-}
-
-async function writeClipboard(text: string): Promise<void> {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  document.body.append(area);
-  area.select();
-  const copied = document.execCommand("copy");
-  area.remove();
-  if (!copied) {
-    throw new Error("clipboard copy was rejected");
-  }
 }
 
 const EXTERNAL_ICON = (
@@ -126,12 +108,7 @@ export function AboutWindow({ about, updates }: AboutWindowProps) {
       build: info.build,
       platform: info.platform,
     });
-    try {
-      await writeClipboard(value);
-      showToast(t("about:toast.copied"));
-    } catch {
-      showToast(t("about:toast.copyFailed"));
-    }
+    showToast(t(`about:toast.${(await writeClipboard(value)) ? "copied" : "copyFailed"}`));
   }, [info, showToast, t]);
 
   const handleOpenLink = useCallback(

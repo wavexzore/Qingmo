@@ -19,6 +19,7 @@ pub enum AppErrorCode {
     PermissionDenied,
     ReadOnly,
     Busy,
+    Unavailable,
     Io,
     Cancelled,
     UpdateCheckFailed,

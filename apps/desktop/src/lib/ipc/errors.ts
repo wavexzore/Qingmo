@@ -17,6 +17,7 @@ export const APP_ERROR_CODES = [
   "PERMISSION_DENIED",
   "READ_ONLY",
   "BUSY",
+  "UNAVAILABLE",
   "IO",
   "CANCELLED",
   "UPDATE_CHECK_FAILED",
@@ -31,6 +32,12 @@ export const APP_ERROR_CODES = [
   "IDENTITY_DEGRADED",
   "AUDIO_UNSUPPORTED",
 ] as const satisfies readonly AppErrorCode[];
+
+type MissingAppErrorCode = Exclude<AppErrorCode, (typeof APP_ERROR_CODES)[number]>;
+/** Compile-time guard: every generated code must appear in the runtime mirror. */
+export const APP_ERROR_CODES_COMPLETE: MissingAppErrorCode extends never
+  ? true
+  : MissingAppErrorCode = true;
 
 const APP_ERROR_CODE_SET: ReadonlySet<string> = new Set(APP_ERROR_CODES);
 

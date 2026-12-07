@@ -736,7 +736,7 @@ export function WorkspaceLayout() {
         id: "workspace.toggleSidebar",
         titleKey: "commands:workspace.toggleSidebar",
         category: "commands:category.workspace",
-        keybinding: "Mod+B",
+        keybinding: "Mod+\\",
         run: toggleWorkspaceSidebar,
       }),
     ];

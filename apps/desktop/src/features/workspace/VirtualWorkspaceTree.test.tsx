@@ -269,6 +269,42 @@ describe("VirtualWorkspaceTree context menu", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
+
+  it("roves through items with arrows and activates with Enter", async () => {
+    const onDeleteFile = vi.fn();
+    const onShowTrash = vi.fn();
+    render(<Harness rows={[NOTE]} onDeleteFile={onDeleteFile} onShowTrash={onShowTrash} />);
+
+    fireEvent.contextMenu(rowElement("docs/note.md"));
+    const deleteItem = await screen.findByRole("menuitem", { name: "移入回收站" });
+    await waitFor(() => expect(deleteItem).toHaveFocus());
+
+    fireEvent.keyDown(deleteItem, { key: "ArrowDown" });
+    const trashItem = screen.getByRole("menuitem", { name: "打开回收站" });
+    expect(trashItem).toHaveFocus();
+
+    fireEvent.keyDown(trashItem, { key: "Enter" });
+    expect(onShowTrash).toHaveBeenCalledTimes(1);
+    expect(onDeleteFile).not.toHaveBeenCalled();
+  });
+
+  it("returns focus to the source row when closed with Escape", async () => {
+    render(<Harness rows={[NOTE]} onDeleteFile={vi.fn()} onShowTrash={vi.fn()} />);
+    const note = rowElement("docs/note.md");
+    fireEvent.contextMenu(note);
+    await screen.findByRole("menu");
+
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(note).toHaveFocus();
+  });
+
+  it("clamps the menu into the viewport", async () => {
+    render(<Harness rows={[NOTE]} onDeleteFile={vi.fn()} onShowTrash={vi.fn()} />);
+    fireEvent.contextMenu(rowElement("docs/note.md"), { clientX: 5000, clientY: 5000 });
+    const menu = await screen.findByRole("menu");
+    expect(menu).toHaveStyle({ left: "1016px", top: "760px" });
+  });
 });
 
 describe("VirtualWorkspaceTree virtualization and accessibility", () => {

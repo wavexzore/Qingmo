@@ -1,5 +1,7 @@
 import { defaultKeymap, indentWithTab, redo, undo } from "@codemirror/commands";
 import { LanguageDescription, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+
+import { writeClipboardText } from "../clipboard";
 import {
   ChangeSet,
   Compartment,
@@ -391,27 +393,8 @@ function menuItem(doc: Document, label: string): HTMLButtonElement {
   return button;
 }
 
-async function writeClipboard(text: string, doc: Document): Promise<void> {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return;
-    } catch {
-      // Fall through to the legacy path when the webview denies clipboard
-      // access (for example before the window has focus).
-    }
-  }
-
-  const area = doc.createElement("textarea");
-  area.value = text;
-  area.setAttribute("readonly", "");
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  doc.body.append(area);
-  area.select();
-  const copied = doc.execCommand("copy");
-  area.remove();
-  if (!copied) {
+async function copyToClipboard(text: string, doc: Document): Promise<void> {
+  if (!(await writeClipboardText(text, undefined, doc))) {
     throw new Error("clipboard copy was rejected");
   }
 }
@@ -443,7 +426,7 @@ function flashCopy(handle: CodeBlockHandle, success: boolean): void {
 
 async function copyCode(handle: CodeBlockHandle): Promise<void> {
   try {
-    await writeClipboard(handle.nested.state.doc.toString(), handle.dom.ownerDocument);
+    await copyToClipboard(handle.nested.state.doc.toString(), handle.dom.ownerDocument);
     flashCopy(handle, true);
   } catch {
     flashCopy(handle, false);

@@ -8,27 +8,11 @@ import type { SaveState } from "../../../lib/save-state";
 import { EditorSession } from "../EditorSession";
 import type { SaveCoordinatorSnapshot } from "../save/SaveCoordinator";
 import { DraftJournal, type DraftJournalCoordinator } from "./DraftJournal";
+import { filePayload } from "../testing/filePayload";
+const payload = (overrides: Partial<FilePayload> = {}) =>
+  filePayload({ path: PATH, docToken: "token-draft", hash: "hash-draft", ...overrides });
 
 const PATH = "/docs/note.md";
-
-function payload(overrides: Partial<FilePayload> = {}): FilePayload {
-  const text = overrides.text ?? "hello\n";
-  return {
-    docToken: "token-draft",
-    path: PATH,
-    text,
-    format: { encoding: "utf8", hasBom: false, eol: "lf" },
-    mixedEol: false,
-    hash: "hash-draft",
-    size: text.length,
-    textUnits: text.length,
-    mtimeMs: 1,
-    readOnly: false,
-    readOnlyReason: null,
-    ...overrides,
-  };
-}
-
 class StubCoordinator implements DraftJournalCoordinator {
   private snapshot: SaveCoordinatorSnapshot;
   private readonly listeners = new Set<() => void>();

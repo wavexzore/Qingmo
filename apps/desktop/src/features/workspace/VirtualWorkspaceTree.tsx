@@ -9,7 +9,10 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Menu } from "@qingmo/ui";
+
 import type { FlatRow } from "./workspaceTree";
+import { workspaceMenuItems } from "./workspaceMenuItems";
 import {
   DEFAULT_VIEWPORT_HEIGHT,
   visibleRange,
@@ -88,6 +91,7 @@ export function VirtualWorkspaceTree({
     x: number;
     y: number;
     segments: string[];
+    element: HTMLElement;
   } | null>(null);
   const currentKeyRef = useRef(currentKey);
   currentKeyRef.current = currentKey;
@@ -141,34 +145,6 @@ export function VirtualWorkspaceTree({
     const parent = parentKey === null ? undefined : rows.find((row) => row.key === parentKey);
     onFocusKey(parent?.key ?? rows[0]?.key ?? null);
   }, [focusedKey, onFocusKey, rows]);
-
-  useEffect(() => {
-    if (!menu) {
-      return;
-    }
-    const close = (event: Event) => {
-      if (
-        event.target instanceof Node &&
-        scrollRef.current?.querySelector("[data-workspace-menu]")?.contains(event.target)
-      ) {
-        return;
-      }
-      setMenu(null);
-    };
-    const escape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setMenu(null);
-      }
-    };
-    window.addEventListener("click", close);
-    window.addEventListener("contextmenu", close);
-    window.addEventListener("keydown", escape);
-    return () => {
-      window.removeEventListener("click", close);
-      window.removeEventListener("contextmenu", close);
-      window.removeEventListener("keydown", escape);
-    };
-  }, [menu]);
 
   useEffect(() => {
     if (!active || !currentKey) {
@@ -300,7 +276,7 @@ export function VirtualWorkspaceTree({
         return;
       }
       const target = event.target as HTMLElement;
-      if (target.closest("button")) {
+      if (target.closest("button") || target.closest('[role="menu"]')) {
         return;
       }
       const index = rows.findIndex((row) => row.key === activeKey);
@@ -452,6 +428,7 @@ export function VirtualWorkspaceTree({
                   x: event.clientX,
                   y: event.clientY,
                   segments: row.segments,
+                  element: event.currentTarget,
                 });
               }}
               onClick={() => {
@@ -509,40 +486,13 @@ export function VirtualWorkspaceTree({
         })}
       </div>
       {menu ? (
-        <div
-          role="menu"
-          data-workspace-menu="true"
-          aria-label={t("workspace:menu.label")}
-          style={{ position: "fixed", left: menu.x, top: menu.y }}
-          className="z-50 min-w-40 rounded border border-line bg-surface py-1 shadow-xl"
-        >
-          {onDeleteFile ? (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setMenu(null);
-                onDeleteFile(menu.segments);
-              }}
-              className="block w-full px-3 py-1.5 text-left text-xs text-danger hover:bg-surface-raised"
-            >
-              {t("workspace:menu.delete")}
-            </button>
-          ) : null}
-          {onShowTrash ? (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setMenu(null);
-                onShowTrash();
-              }}
-              className="block w-full px-3 py-1.5 text-left text-xs text-ink hover:bg-surface-raised"
-            >
-              {t("workspace:menu.trash")}
-            </button>
-          ) : null}
-        </div>
+        <Menu
+          anchor={{ x: menu.x, y: menu.y }}
+          anchorElement={menu.element}
+          label={t("workspace:menu.label")}
+          items={workspaceMenuItems(t, menu.segments, { onDeleteFile, onShowTrash })}
+          onClose={() => setMenu(null)}
+        />
       ) : null}
     </div>
   );

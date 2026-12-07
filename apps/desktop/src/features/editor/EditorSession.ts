@@ -1,9 +1,15 @@
-import { StateEffect, type EditorState, type Extension } from "@codemirror/state";
+import {
+  StateEffect,
+  type EditorState,
+  type Extension,
+  type TransactionSpec,
+} from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
 import {
   createEditorState,
   editorOpenExternal,
   headingOutline,
+  isolateHistory,
   OUTLINE_SCROLL_MARGIN,
   livePreview,
   minimapExtension,
@@ -209,6 +215,7 @@ export class EditorSession {
   private readonly listeners = new Set<() => void>();
   private readonly statusListeners = new Set<() => void>();
   private readonly docChangedListeners = new Set<() => void>();
+  private readonly payloadReplacedListeners = new Set<() => void>();
   private readonly outlineListeners = new Set<() => void>();
   private readonly baseExtensions: readonly Extension[];
   private readonly customImageResolver: boolean;
@@ -232,6 +239,10 @@ export class EditorSession {
   private pendingTypography: EditorTypography | null = null;
   private view: EditorView | null = null;
   private compositionCleanup: (() => void) | null = null;
+  /** Format edits deferred until the active IME composition ends. */
+  private pendingEdits: Array<TransactionSpec | ((state: EditorState) => TransactionSpec | null)> =
+    [];
+  private pendingSelection: number | null = null;
   private statusTimer: ReturnType<typeof setTimeout> | null = null;
   private outlineTimer: ReturnType<typeof setTimeout> | null = null;
   private scrollFrame: number | null = null;
@@ -473,6 +484,8 @@ export class EditorSession {
     if (payload.docToken !== this.docToken) {
       throw new Error("reload returned a different docToken");
     }
+    this.pendingEdits = [];
+    this.pendingSelection = null;
     if (!this.customImageResolver && payload.path !== this.metadata.docId) {
       this.imageResolver = createImageSrcResolver(payload.path);
     }
@@ -533,6 +546,9 @@ export class EditorSession {
     for (const listener of [...this.listeners]) {
       listener();
     }
+    for (const listener of [...this.payloadReplacedListeners]) {
+      listener();
+    }
     this.flushStatus();
     this.flushOutlineNotify();
   }
@@ -561,6 +577,8 @@ export class EditorSession {
     this.attachmentId += 1;
     this.cancelScrollAnimation();
     this.compositionCleanup?.();
+    this.pendingEdits = [];
+    this.pendingSelection = null;
     this.view = null;
   }
 
@@ -701,23 +719,90 @@ export class EditorSession {
   }
 
   /**
-   * Replaces the whole document with generated text in one transaction, marks
-   * it dirty and notifies the journal. One `Mod+Z` undoes the entire insertion.
-   * Works without an attached view.
+   * Single formatting seam. Read-only is double-guarded (snapshot and state),
+   * IME compositions queue the builder, and every write is its own undo step.
    */
-  insertDocumentText(markdown: string): void {
-    if (this.disposed) {
-      throw new Error("editor session is disposed");
+  edit(spec: TransactionSpec | ((state: EditorState) => TransactionSpec | null)): boolean {
+    if (this.disposed || this.snapshot.readOnly || this.currentState.readOnly) {
+      return false;
     }
-    const state = this.currentState;
-    const transaction = state.update({
-      changes: { from: 0, to: state.doc.length, insert: markdown },
-      selection: { anchor: 0 },
+    if (this.view?.composing) {
+      this.pendingEdits.push(spec);
+      return true;
+    }
+    return this.applyEdit(spec);
+  }
+
+  /**
+   * Prepares the caret for a context menu without writing. A non-empty
+   * selection containing `pos` stays untouched; otherwise the selection
+   * collapses to the pointer. IME compositions defer the move.
+   */
+  selectForContextMenu(pos: number): void {
+    if (this.disposed || !this.view) {
+      return;
+    }
+    if (this.view.composing) {
+      this.pendingSelection = pos;
+      return;
+    }
+    this.applySelection(pos);
+  }
+
+  private applyEdit(
+    spec: TransactionSpec | ((state: EditorState) => TransactionSpec | null),
+  ): boolean {
+    const current = this.currentState;
+    const built = typeof spec === "function" ? spec(current) : spec;
+    if (!built) return false;
+    const extraAnnotations = built.annotations
+      ? Array.isArray(built.annotations)
+        ? built.annotations
+        : [built.annotations]
+      : [];
+    const transaction = current.update({
+      ...built,
+      userEvent: built.userEvent ?? "input.format",
+      annotations: [isolateHistory.of("full"), ...extraAnnotations],
     });
     if (this.view) {
       this.view.dispatch(transaction);
-      return;
+    } else {
+      this.commitState(transaction);
     }
+    return true;
+  }
+
+  private applySelection(pos: number): void {
+    const state = this.currentState;
+    const clamped = Math.max(0, Math.min(pos, state.doc.length));
+    const inside = state.selection.ranges.some(
+      (range) => !range.empty && clamped >= range.from && clamped < range.to,
+    );
+    if (inside) return;
+    this.view?.dispatch(state.update({ selection: { anchor: clamped } }));
+  }
+
+  private flushPendingInput(): void {
+    const edits = this.pendingEdits;
+    this.pendingEdits = [];
+    for (const spec of edits) {
+      // One stale queued command must not swallow the rest of the batch.
+      try {
+        this.applyEdit(spec);
+      } catch (error) {
+        // The follow-up selection/flush below still runs.
+        console.error("Queued editor edit failed", error);
+      }
+    }
+    const selection = this.pendingSelection;
+    this.pendingSelection = null;
+    if (selection !== null) {
+      this.applySelection(selection);
+    }
+  }
+
+  private commitState(transaction: ReturnType<EditorState["update"]>): void {
     this.state = transaction.state;
     const selection = selectionOf(this.state);
     const cursor = cursorAt(this.state, selection.head);
@@ -742,6 +827,24 @@ export class EditorSession {
     }
   }
 
+  /**
+   * Replaces the whole document with generated text in one transaction, marks
+   * it dirty and notifies the journal. One `Mod+Z` undoes the entire insertion.
+   * Works without an attached view.
+   */
+  insertDocumentText(markdown: string): void {
+    if (this.disposed) {
+      throw new Error("editor session is disposed");
+    }
+    // Delegates so read-only, IME and undo isolation stay identical to every
+    // other write. The builder recomputes the end during a deferred flush, so
+    // IME text inserted in between cannot leave a tail behind.
+    this.edit((state) => ({
+      changes: { from: 0, to: state.doc.length, insert: markdown },
+      selection: { anchor: 0 },
+    }));
+  }
+
   /** SaveCoordinator subscribes here; the session never imports it. */
   onDocChanged(listener: () => void): () => void {
     if (this.disposed) {
@@ -750,6 +853,21 @@ export class EditorSession {
     this.docChangedListeners.add(listener);
     return () => {
       this.docChangedListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Fires when `replacePayload` swaps the whole state (watcher reload or a
+   * read-only rerender). Unlike `onDocChanged` it also covers identical text,
+   * where the old rect/state object is still stale.
+   */
+  onPayloadReplaced(listener: () => void): () => void {
+    if (this.disposed) {
+      return () => undefined;
+    }
+    this.payloadReplacedListeners.add(listener);
+    return () => {
+      this.payloadReplacedListeners.delete(listener);
     };
   }
 
@@ -1011,9 +1129,12 @@ export class EditorSession {
     this.pendingTypography = null;
     this.pendingModeSync = false;
     this.modeSyncScheduled = false;
+    this.pendingEdits = [];
+    this.pendingSelection = null;
     this.listeners.clear();
     this.statusListeners.clear();
     this.docChangedListeners.clear();
+    this.payloadReplacedListeners.clear();
     this.outlineListeners.clear();
     this.view = null;
   }
@@ -1026,6 +1147,7 @@ export class EditorSession {
       if (this.pendingModeSync) {
         this.flushModeSync();
       }
+      this.flushPendingInput();
     };
     view.contentDOM.addEventListener("compositionend", onCompositionEnd);
     this.compositionCleanup = () => {

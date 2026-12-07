@@ -271,7 +271,7 @@ export function DocumentSessionProvider({ children }: { children: ReactNode }) {
         return {
           ok: false,
           error: new AppErrorClass(
-            "BUSY",
+            "UNAVAILABLE",
             "restoring a draft requires an empty, unchanged untitled document",
           ),
         };

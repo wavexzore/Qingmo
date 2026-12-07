@@ -4,22 +4,21 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  DEFAULT_EDITOR_UI_COPY,
-  PREVIEW_PARTIAL_MAX_UNITS,
-  MAX_LINE_UNITS,
-  buildLivePreviewDecorations,
-  codeBlockPreview,
-  collectDecorationSpecs,
   createEditorState,
-  imageSrcResolver,
-  livePreviewPlugin,
   setEditorUiCopyEffect,
   setImageSrcResolverEffect,
   setReadOnlyEffect,
+} from "../createEditor";
+import { DEFAULT_EDITOR_UI_COPY, type EditorUiCopy } from "../i18n";
+import { MAX_LINE_UNITS, PREVIEW_FULL_MAX_UNITS, PREVIEW_PARTIAL_MAX_UNITS } from "../limits";
+import { codeBlockPreview } from "../live-preview/code-blocks";
+import { imageSrcResolver } from "../live-preview/image-src";
+import { buildLivePreviewDecorations, livePreviewPlugin } from "../live-preview/plugin";
+import {
+  collectDecorationSpecs,
   type DecorationSpec,
-  type EditorUiCopy,
   type LivePreviewWidgetSpec,
-} from "../index";
+} from "../live-preview/specs";
 
 const zhCopy: EditorUiCopy = {
   ...DEFAULT_EDITOR_UI_COPY,
@@ -1182,6 +1181,27 @@ describe("livePreviewPlugin", () => {
     expect(view.state.doc.toString()).toBe("| A | B |\n| :- | -: |\n| 9 | 2 |\n\n结尾段落\n");
     const edited = view.dom.querySelector<HTMLElement>(".cm-md-table-block tbody tr td");
     expect(edited?.textContent).toBe("9");
+    expect(view.dom.querySelector(".cm-md-table-header")).toBeNull();
+  });
+
+  it("still renders tables near the full-preview boundary", () => {
+    // Regression: a 240 KB generated API reference (one table per endpoint)
+    // used to sit a few percent past the block-widget cap and lose every
+    // table, so the whole document read as raw Markdown.
+    const table = "| A | B |\n| --- | --- |\n| 1 | 2 |\n\n";
+    const target = PREVIEW_FULL_MAX_UNITS - 10_000;
+    const padding = Math.ceil((target - table.length) / 2);
+    const state = stateFor(table + "填充".repeat(padding));
+    expect(state.doc.length).toBeGreaterThan(200_000);
+    expect(state.doc.length).toBeLessThanOrEqual(PREVIEW_FULL_MAX_UNITS);
+
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const view = new EditorView({ state, parent });
+    views.push({ view, parent });
+
+    const block = view.dom.querySelector<HTMLElement>(".cm-md-table-block");
+    expect(block?.querySelector("th")?.textContent).toBe("A");
     expect(view.dom.querySelector(".cm-md-table-header")).toBeNull();
   });
 

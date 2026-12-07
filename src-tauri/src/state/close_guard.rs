@@ -150,17 +150,20 @@ impl CloseGuard {
             ));
         }
         let pending = inner.pending.as_mut().ok_or_else(|| {
-            AppError::new(AppErrorCode::Busy, "no pending close request to confirm")
+            AppError::new(
+                AppErrorCode::Unavailable,
+                "no pending close request to confirm",
+            )
         })?;
         if pending.generation != generation {
             return Err(AppError::new(
-                AppErrorCode::Busy,
+                AppErrorCode::Unavailable,
                 "the close confirmation belongs to a stale request",
             ));
         }
         if !pending.awaiting.contains(window) {
             return Err(AppError::new(
-                AppErrorCode::Busy,
+                AppErrorCode::Unavailable,
                 "the pending close request belongs to another window",
             ));
         }
@@ -511,7 +514,7 @@ mod tests {
                 .confirm("main", true, guard.pending_generation().unwrap())
                 .expect_err("foreign window must be rejected")
                 .code,
-            AppErrorCode::Busy
+            AppErrorCode::Unavailable
         );
     }
 }

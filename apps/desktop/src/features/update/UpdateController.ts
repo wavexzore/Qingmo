@@ -106,7 +106,7 @@ export class UpdateController {
     }
     const prepare = this.prepareInstall;
     if (!prepare) {
-      throw new AppError("BUSY", "document save gate is not registered");
+      throw new AppError("UNAVAILABLE", "document save gate is not registered");
     }
 
     this.installInFlight = true;

@@ -2,7 +2,6 @@ import { undo } from "@codemirror/commands";
 import type { Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { setThemeEffect } from "@qingmo/editor-core";
-import type { FilePayload } from "@qingmo/shared";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,24 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { EditorHost } from "./EditorHost";
 import { EditorSession } from "./EditorSession";
 import { useEditorStatus } from "./useEditorStatus";
-
-function payload(overrides: Partial<FilePayload> = {}): FilePayload {
-  return {
-    docToken: "token-1",
-    path: "/docs/note.md",
-    text: "hello world\n",
-    format: { encoding: "utf8", hasBom: false, eol: "lf" },
-    mixedEol: false,
-    hash: "hash-1",
-    size: 12,
-    textUnits: 12,
-    mtimeMs: 1,
-    readOnly: false,
-    readOnlyReason: null,
-    ...overrides,
-  };
-}
-
+import { filePayload as payload } from "./testing/filePayload";
 function attachView(session: EditorSession): { view: EditorView; parent: HTMLDivElement } {
   const parent = document.createElement("div");
   document.body.append(parent);

@@ -4,7 +4,9 @@ import { useTranslation } from "react-i18next";
 import type { LogEntry, LogLevel, LogStats } from "@qingmo/shared";
 import { Button } from "@qingmo/ui";
 
+import { useAppServices } from "../../app/AppServices";
 import { useToast } from "../../components/ToastHost";
+import { writeClipboard } from "../../lib/clipboard";
 import { formatBytes, formatTime } from "../../lib/format";
 import { useLogs } from "../../lib/log/useLogs";
 
@@ -42,6 +44,7 @@ export interface LogDialogProps {
 export function LogDialog({ open, onClose }: LogDialogProps) {
   const { t, i18n } = useTranslation(["logs", "errors"]);
   const toast = useToast();
+  const { ipc } = useAppServices();
   const logs = useLogs();
   const [filter, setFilter] = useState<Filter>("all");
   const [entries, setEntries] = useState<LogEntry[]>([]);
@@ -119,15 +122,13 @@ export function LogDialog({ open, onClose }: LogDialogProps) {
 
   const copyEntry = useCallback(
     async (entry: LogEntry) => {
-      try {
-        await navigator.clipboard.writeText(entry.message);
-      } catch {
-        // Clipboard can be denied in a bare webview; the toast still confirms
-        // the click landed.
+      if (await writeClipboard(entry.message, ipc)) {
+        toast.push(t("logs:toast.copied"));
+      } else {
+        toast.push(t("logs:toast.copyFailed"));
       }
-      toast.push(t("logs:toast.copied"));
     },
-    [t, toast],
+    [ipc, t, toast],
   );
 
   const exportLogs = useCallback(() => {

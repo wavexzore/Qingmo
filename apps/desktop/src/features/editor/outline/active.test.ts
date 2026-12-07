@@ -27,8 +27,10 @@ function state(patch: Partial<HeadingOutlineState> = {}): HeadingOutlineState {
   };
 }
 
-const t = ((key: string, options?: Record<string, unknown>) =>
-  options?.count === undefined ? key : `${key}:${String(options.count)}`) as Translate;
+const t = ((key: string, options?: Record<string, unknown>) => {
+  const value = options?.count ?? options?.units;
+  return value === undefined ? key : `${key}:${String(value)}`;
+}) as Translate;
 
 describe("activeOutlineIndex", () => {
   it("returns -1 for an empty outline or a cursor before the first heading", () => {
@@ -57,7 +59,7 @@ describe("outlineStatusHint", () => {
 
   it("reports the size, count and error root causes before partial", () => {
     expect(outlineStatusHint(state({ status: "partial", limitReason: "size" }), 3, t)).toBe(
-      "editor:outline.limitSize",
+      "editor:outline.limitSize:400000",
     );
     expect(outlineStatusHint(state({ status: "partial", limitReason: "count" }), 3, t)).toBe(
       "editor:outline.limitCount:3",

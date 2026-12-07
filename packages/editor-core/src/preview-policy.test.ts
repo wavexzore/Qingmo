@@ -1,15 +1,15 @@
 import { EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 
+import { createEditorState } from "./createEditor";
 import {
   PREVIEW_FULL_MAX_UNITS,
   PREVIEW_PARTIAL_MAX_UNITS,
-  collectDecorationSpecs,
-  createEditorState,
-  livePreviewPlugin,
   previewTierFor,
   type PreviewTier,
-} from "./index";
+} from "./limits";
+import { livePreviewPlugin } from "./live-preview/plugin";
+import { collectDecorationSpecs } from "./live-preview/specs";
 
 function withView(doc: string, run: (view: EditorView) => void): void {
   const parent = document.createElement("div");

@@ -5,6 +5,17 @@ export interface Disposable {
   dispose(): void;
 }
 
+export interface CommandMenuMetadata {
+  section: "clipboard" | "inline" | "paragraph" | "list" | "insert";
+  order: number;
+  kind?: "command" | "checkbox" | "radio";
+}
+
+export interface CommandToolbarMetadata {
+  group: "link" | "inline" | "clear" | "more";
+  order: number;
+}
+
 export interface CommandDefinition {
   /** Stable command id, for example `file.open`. */
   id: string;
@@ -14,7 +25,13 @@ export interface CommandDefinition {
   category: string;
   /** Normalized later; `Mod+Shift+P` is the canonical spelling. */
   keybinding?: string;
-  /** Optional availability predicate; false yields a BUSY result. */
+  /** Additional accelerators that participate in conflict checks. */
+  extraKeybindings?: readonly string[];
+  /** Context-menu projection metadata; omitted commands stay out of menus. */
+  menu?: CommandMenuMetadata | undefined;
+  /** Selection-toolbar projection metadata. */
+  toolbar?: CommandToolbarMetadata | undefined;
+  /** Optional availability predicate; false yields an UNAVAILABLE result. */
   when?: () => boolean;
   run: () => void | Promise<void>;
 }
@@ -73,10 +90,24 @@ export class CommandRegistry {
       throw new Error(`Command already registered: ${definition.id}`);
     }
 
-    if (definition.keybinding) {
-      const normalized = normalizeKeybinding(definition.keybinding);
+    const bindings = new Set<string>();
+    for (const binding of [
+      ...(definition.keybinding ? [definition.keybinding] : []),
+      ...(definition.extraKeybindings ?? []),
+    ]) {
+      const normalized = normalizeKeybinding(binding);
+      if (bindings.has(normalized)) {
+        const message = `Keybinding conflict: ${definition.id} repeats ${normalized}`;
+        this.warnings.push(message);
+        this.warn(message);
+      }
+      bindings.add(normalized);
       for (const existing of this.commands.values()) {
-        if (existing.keybinding && normalizeKeybinding(existing.keybinding) === normalized) {
+        const existingBindings = [
+          ...(existing.keybinding ? [existing.keybinding] : []),
+          ...(existing.extraKeybindings ?? []),
+        ].map(normalizeKeybinding);
+        if (existingBindings.includes(normalized)) {
           const message = `Keybinding conflict: ${definition.id} and ${existing.id} both use ${normalized}`;
           this.warnings.push(message);
           this.warn(message);
@@ -98,10 +129,10 @@ export class CommandRegistry {
   async execute(id: string): Promise<Result<void, AppError>> {
     const command = this.commands.get(id);
     if (!command) {
-      return err({ code: "BUSY", message: `Unknown command: ${id}` });
+      return err({ code: "UNAVAILABLE", message: `Unknown command: ${id}` });
     }
     if (command.when && !command.when()) {
-      return err({ code: "BUSY", message: `Command is not available: ${id}` });
+      return err({ code: "UNAVAILABLE", message: `Command is not available: ${id}` });
     }
     if (this.running.has(id)) {
       return err({ code: "BUSY", message: `Command is already running: ${id}` });

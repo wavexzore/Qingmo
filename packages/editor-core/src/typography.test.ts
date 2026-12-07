@@ -2,7 +2,8 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createEditorState, typographyExtension } from "./index";
+import { createEditorState } from "./createEditor";
+import { typographyExtension } from "./extensions/typography";
 
 const openViews: Array<{ view: EditorView; parent: HTMLDivElement }> = [];
 

@@ -196,6 +196,7 @@ export function CommandPalette({
               <li
                 key={command.id}
                 id={`command-palette-${command.id}`}
+                data-command-id={command.id}
                 role="option"
                 aria-selected={index === activeIndex}
                 className={cx(

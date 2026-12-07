@@ -38,7 +38,7 @@ export interface HeadingOutlineState {
   status: HeadingOutlineStatus;
   limitReason: HeadingOutlineLimitReason;
   errorReason: string | null;
-  /** Whether the parsed tree covers the scan target (doc length or 200k). */
+  /** Whether the parsed tree covers the scan target (doc length or the 400k bound). */
   treeComplete: boolean;
 }
 
@@ -314,7 +314,7 @@ class OutlineParseDriver {
 
     const started = performance.now();
     // One idle callback may afford several 10k chunks. Keep the total slice
-    // bounded (and hand the remaining budget to `forceParsing`) so a 200k
+    // bounded (and hand the remaining budget to `forceParsing`) so a 400k
     // document finishes in a handful of frames instead of one chunk per frame.
     while (true) {
       if (this.destroyed) {

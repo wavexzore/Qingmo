@@ -1,6 +1,6 @@
 [package]
 name = "qingmo"
-version = "0.1.5"
+version = "0.1.6"
 description = "Qingmo — local-first Markdown editor"
 authors = ["Qingmo Contributors"]
 license = "Apache-2.0"
@@ -43,6 +43,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "parking_lot"]
 tracing-appender = "0.2"
 ts-rs = { version = "12.0.1", features = ["serde-json-impl"] }
 uuid = { version = "1.29.0", features = ["v4", "serde"] }
+tauri-plugin-clipboard-manager = "2.5.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"

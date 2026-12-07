@@ -2,14 +2,8 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 
-import {
-  createEditorState,
-  DEFAULT_EDITOR_UI_COPY,
-  editorUiCopy,
-  localizeWidget,
-  setEditorUiCopyEffect,
-  type EditorUiCopy,
-} from "./index";
+import { createEditorState, setEditorUiCopyEffect } from "./createEditor";
+import { DEFAULT_EDITOR_UI_COPY, editorUiCopy, localizeWidget, type EditorUiCopy } from "./i18n";
 
 function copy(version: string, label: string): EditorUiCopy {
   return {

@@ -27,6 +27,7 @@ import type {
   WorkspaceListing,
 } from "@qingmo/shared";
 
+import { MAX_DOCUMENT_BYTES } from "../clipboard";
 import { COMMANDS, type CommandName } from "./commands";
 import { AppError } from "./errors";
 import type {
@@ -36,7 +37,8 @@ import type {
   LivePreviewRequest,
 } from "./port";
 
-export const FAKE_MAX_FILE_BYTES = 16 * 1024 * 1024;
+// Mirrors the Rust MAX_DOCUMENT_BYTES the fake stands in for.
+export const FAKE_MAX_FILE_BYTES = MAX_DOCUMENT_BYTES;
 export const FAKE_MAX_DRAFT_BYTES = 2 * 1024 * 1024;
 const FAKE_MAX_DRAFT_COUNT = 20;
 const FAKE_MAX_DRAFT_TOTAL_BYTES = 8 * 1024 * 1024;
@@ -76,6 +78,9 @@ export interface FakeWorkspaceCall {
   command: CommandName;
   args: Record<string, unknown>;
 }
+
+/** Clipboard operations have no Rust command, so the fake names them itself. */
+export type FakeCommand = CommandName | "clipboard.readText" | "clipboard.writeText";
 
 export interface FakeFileSnapshot {
   path: string;
@@ -150,9 +155,9 @@ function copyFormat(format: TextFormat): TextFormat {
  */
 export class FakeIpc implements IpcPort {
   private readonly records = new Map<string, FakeRecord>();
-  private readonly queuedErrors = new Map<CommandName, AppError[]>();
-  private readonly persistentErrors = new Map<CommandName, AppError>();
-  private readonly commandDelays = new Map<CommandName, number>();
+  private readonly queuedErrors = new Map<FakeCommand, AppError[]>();
+  private readonly persistentErrors = new Map<FakeCommand, AppError>();
+  private readonly commandDelays = new Map<FakeCommand, number>();
   private readonly documentChangedListeners = new Set<(change: DocumentChangedPayload) => void>();
   private readonly documentRelocatedListeners = new Set<
     (relocated: DocumentRelocatedPayload) => void
@@ -193,6 +198,10 @@ export class FakeIpc implements IpcPort {
   readonly draftWrites: DraftWriteRequest[] = [];
   readonly localeCalls: ApplyLocaleRequest[] = [];
   readonly openedLinks: string[] = [];
+  readonly clipboardWrites: string[] = [];
+  clipboardReadCalls = 0;
+  clipboardWriteCalls = 0;
+  clipboardText = "";
   readonly commandCalls: FakeWorkspaceCall[] = [];
   appSettingsOpenCalls = 0;
 
@@ -595,12 +604,12 @@ export class FakeIpc implements IpcPort {
     this.defaultDelayMs = milliseconds;
   }
 
-  setCommandDelay(command: CommandName, milliseconds: number): void {
+  setCommandDelay(command: FakeCommand, milliseconds: number): void {
     this.commandDelays.set(command, milliseconds);
   }
 
   failNext(
-    command: CommandName,
+    command: FakeCommand,
     code: AppErrorCode = "IO",
     message = "injected failure",
     details?: JsonValue,
@@ -611,7 +620,7 @@ export class FakeIpc implements IpcPort {
   }
 
   failAlways(
-    command: CommandName,
+    command: FakeCommand,
     code: AppErrorCode = "IO",
     message = "injected persistent failure",
     details?: JsonValue,
@@ -894,6 +903,26 @@ export class FakeIpc implements IpcPort {
     this.openedLinks.push(href);
   }
 
+  async clipboardReadText(): Promise<string> {
+    await this.wait("clipboard.readText");
+    this.maybeThrow("clipboard.readText");
+    this.clipboardReadCalls += 1;
+    return this.clipboardText;
+  }
+
+  async clipboardWriteText(text: string): Promise<void> {
+    await this.wait("clipboard.writeText");
+    this.maybeThrow("clipboard.writeText");
+    this.clipboardWriteCalls += 1;
+    this.clipboardText = text;
+    this.clipboardWrites.push(text);
+  }
+
+  /** Seeds the fake clipboard for browser tests. */
+  setClipboard(text: string): void {
+    this.clipboardText = text;
+  }
+
   private requireWorkspace(workspaceToken: string): WorkspaceInfo {
     if (!this.workspace || this.workspace.token !== workspaceToken) {
       throw new AppError("INVALID_PATH", "unknown or expired workspaceToken");
@@ -1013,7 +1042,7 @@ export class FakeIpc implements IpcPort {
     };
   }
 
-  private async wait(command: CommandName): Promise<void> {
+  private async wait(command: FakeCommand): Promise<void> {
     const milliseconds = this.commandDelays.get(command) ?? this.defaultDelayMs;
     if (milliseconds > 0) {
       await new Promise<void>((resolve) => {
@@ -1022,7 +1051,7 @@ export class FakeIpc implements IpcPort {
     }
   }
 
-  private maybeThrow(command: CommandName): void {
+  private maybeThrow(command: FakeCommand): void {
     const persistent = this.persistentErrors.get(command);
     if (persistent) {
       throw persistent;
