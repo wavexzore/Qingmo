@@ -11,27 +11,17 @@ import { EditorHost } from "../EditorHost";
 import { EditorSession } from "../EditorSession";
 import { createDocumentSession } from "./createDocumentSession";
 import { ViewStateRecorder } from "./ViewStateRecorder";
-
-const PATH = "/docs/note.md";
-
-function payload(overrides: Partial<FilePayload> = {}): FilePayload {
-  const text = overrides.text ?? "# Title\n\nbody\n";
-  return {
+import { filePayload } from "../testing/filePayload";
+const payload = (overrides: Partial<FilePayload> = {}) =>
+  filePayload({
     docToken: "token-view",
     path: PATH,
-    text,
-    format: { encoding: "utf8", hasBom: false, eol: "lf" },
-    mixedEol: false,
+    text: "# Title\n\nbody\n",
     hash: "hash-view",
-    size: text.length,
-    textUnits: text.length,
-    mtimeMs: 1,
-    readOnly: false,
-    readOnlyReason: null,
     ...overrides,
-  };
-}
+  });
 
+const PATH = "/docs/note.md";
 function viewState(overrides: Partial<Parameters<FakeIpc["seedViewState"]>[1]> = {}) {
   return {
     anchor: 0,

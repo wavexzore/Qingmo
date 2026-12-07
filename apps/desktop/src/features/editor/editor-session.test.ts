@@ -12,24 +12,9 @@ import {
   type EditorUiCopy,
 } from "@qingmo/editor-core";
 import { EditorSession, UNTITLED_DOC_TOKEN } from "./EditorSession";
-
-function payload(overrides: Partial<FilePayload> = {}): FilePayload {
-  return {
-    docToken: "token-1",
-    path: "/docs/note.md",
-    text: "# Hello\n\nbody\n",
-    format: { encoding: "utf8", hasBom: false, eol: "lf" },
-    mixedEol: false,
-    hash: "hash-1",
-    size: 15,
-    textUnits: 15,
-    mtimeMs: 123,
-    readOnly: false,
-    readOnlyReason: null,
-    ...overrides,
-  };
-}
-
+import { filePayload } from "./testing/filePayload";
+const payload = (overrides: Partial<FilePayload> = {}) =>
+  filePayload({ text: "# Hello\n\nbody\n", hash: "hash-1", mtimeMs: 123, ...overrides });
 describe("EditorSession", () => {
   it("creates the LF-only EditorState and exposes only an on-demand read", () => {
     const input = payload({ text: "a😀b\n" });
@@ -50,8 +35,8 @@ describe("EditorSession", () => {
     expect(snapshot.docToken).toBe("token-1");
     expect(snapshot.format).toEqual({ encoding: "utf8", hasBom: false, eol: "lf" });
     expect(snapshot.hash).toBe("hash-1");
-    expect(snapshot.size).toBe(15);
-    expect(snapshot.textUnits).toBe(15);
+    expect(snapshot.size).toBe(14);
+    expect(snapshot.textUnits).toBe(14);
     expect(snapshot.mtimeMs).toBe(123);
     expect(snapshot.saveState).toBe("clean");
     expect(snapshot.dirty).toBe(false);

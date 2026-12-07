@@ -5,24 +5,14 @@ import type { FilePayload } from "@qingmo/shared";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { EditorSession } from "./EditorSession";
-
-function payload(overrides: Partial<FilePayload> = {}): FilePayload {
-  return {
+import { filePayload } from "./testing/filePayload";
+const payload = (overrides: Partial<FilePayload> = {}) =>
+  filePayload({
     docToken: "token-theme",
     path: "/docs/theme.md",
-    text: "hello\n",
-    format: { encoding: "utf8", hasBom: false, eol: "lf" },
-    mixedEol: false,
     hash: "hash-theme",
-    size: 6,
-    textUnits: 6,
-    mtimeMs: 1,
-    readOnly: false,
-    readOnlyReason: null,
     ...overrides,
-  };
-}
-
+  });
 const openViews: Array<{ view: EditorView; parent: HTMLDivElement }> = [];
 
 function attachView(session: EditorSession): EditorView {

@@ -3,31 +3,14 @@ import { EditorView } from "@codemirror/view";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { FilePayload } from "@qingmo/shared";
-
 import { ToastProvider } from "../../components/ToastHost";
 import { FakeIpc } from "../../lib/ipc/fake";
 import { commandRegistry } from "../commands/CommandRegistry";
 import { EditorContextSurface } from "./EditorContextSurface";
 import { EditorSession } from "./EditorSession";
 import { buildFormatCommands } from "./format/formatCommands";
-
-function payload(text: string, readOnly = false): FilePayload {
-  return {
-    docToken: "token-1",
-    path: "/docs/note.md",
-    text,
-    format: { encoding: "utf8", hasBom: false, eol: "lf" },
-    mixedEol: false,
-    hash: "h",
-    size: text.length,
-    textUnits: text.length,
-    mtimeMs: 1,
-    readOnly,
-    readOnlyReason: null,
-  };
-}
-
+import { filePayload } from "./testing/filePayload";
+const payload = (text: string, readOnly = false) => filePayload({ text, readOnly });
 function setup(text = "hello world", readOnly = false) {
   Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" });
   const session = EditorSession.create(payload(text, readOnly));

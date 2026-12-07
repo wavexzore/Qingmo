@@ -9,24 +9,8 @@ import { FakeIpc } from "../../lib/ipc/fake";
 import { buildFormatCommands } from "./format/formatCommands";
 import { EditorContextMenu } from "./EditorContextMenu";
 import { EditorSession } from "./EditorSession";
-import type { FilePayload } from "@qingmo/shared";
-
-function payload(text: string): FilePayload {
-  return {
-    docToken: "token-1",
-    path: "/docs/note.md",
-    text,
-    format: { encoding: "utf8", hasBom: false, eol: "lf" },
-    mixedEol: false,
-    hash: "h",
-    size: text.length,
-    textUnits: text.length,
-    mtimeMs: 1,
-    readOnly: false,
-    readOnlyReason: null,
-  };
-}
-
+import { filePayload } from "./testing/filePayload";
+const payload = (text: string) => filePayload({ text });
 function setup(text: string, anchor = 0, head = 0, readOnly = false) {
   const session = EditorSession.create(payload(text));
   if (readOnly) {

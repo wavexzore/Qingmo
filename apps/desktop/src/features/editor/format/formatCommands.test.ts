@@ -5,11 +5,13 @@ import { EditorView } from "@codemirror/view";
 import { editorOpenExternal } from "@qingmo/editor-core";
 import { describe, expect, it, vi } from "vitest";
 
+import type { FilePayload } from "@qingmo/shared";
+
 import { FakeIpc } from "../../../lib/ipc/fake";
 import { normalizeKeybinding } from "../../commands/CommandRegistry";
 import { buildFormatCommands, MENU_ACTIONS } from "./formatCommands";
 import { EditorSession } from "../EditorSession";
-import type { FilePayload } from "@qingmo/shared";
+import { filePayload as payload } from "../testing/filePayload";
 
 const RESERVED = [
   "Mod+i",
@@ -33,24 +35,6 @@ const RESERVED = [
   "Mod+Shift+H",
   "Mod+Alt+L",
 ].map(normalizeKeybinding);
-
-function payload(overrides: Partial<FilePayload> = {}): FilePayload {
-  return {
-    docToken: "token-1",
-    path: "/docs/note.md",
-    text: "hello\n",
-    format: { encoding: "utf8", hasBom: false, eol: "lf" },
-    mixedEol: false,
-    hash: "h",
-    size: 6,
-    textUnits: 6,
-    mtimeMs: 1,
-    readOnly: false,
-    readOnlyReason: null,
-    ...overrides,
-  };
-}
-
 function build(readOnly = false, overrides: Partial<FilePayload> = {}) {
   const session = EditorSession.create(payload({ readOnly, ...overrides }));
   const parent = document.createElement("div");
