@@ -317,7 +317,10 @@ describe("code blocks", () => {
 
   it("recognizes quoted fences indented after the marker", () => {
     const loose = ">   ```\n> x\n>   ```\n";
-    const looseState = createEditorState({ doc: loose, selection: { anchor: 0, head: loose.length } });
+    const looseState = createEditorState({
+      doc: loose,
+      selection: { anchor: 0, head: loose.length },
+    });
     expect([...protectedLines(looseState, 1, looseState.doc.lines)].sort((a, b) => a - b)).toEqual([
       1, 2, 3,
     ]);
@@ -337,6 +340,9 @@ describe("code blocks", () => {
       "- item\n\t```js\n\tcode\n\t```\n",
       "1. item\n\n    ```js\n    code\n    ```\n",
       "1. item\n  cont\n    ```js\n    code\n    ```\n",
+      "1. item\n" +
+        Array.from({ length: 220 }, (_, index) => `  continuation ${index}`).join("\n") +
+        "\n    ```\n    x\n    ```\n",
     ]) {
       const state = createEditorState({ doc });
       expect([...protectedLines(state, 1, state.doc.lines)].sort((a, b) => a - b)).not.toContain(1);
