@@ -241,6 +241,21 @@ describe("selection toolbar trigger", () => {
   });
 });
 
+describe("selection toolbar projection", () => {
+  it("keeps the designed button order", () => {
+    const context = setup();
+    try {
+      select(context.view, 0, 5);
+      drag();
+      expect(
+        screen.getAllByRole("button").map((button) => button.getAttribute("aria-label")),
+      ).toEqual(["链接", "加粗", "斜体", "删除线", "行内代码", "高亮", "清除格式", "更多"]);
+    } finally {
+      context.cleanup();
+    }
+  });
+});
+
 describe("selection toolbar interactions", () => {
   it("keeps the selection and the toolbar while toggling formatting", async () => {
     const context = setup();
