@@ -539,7 +539,7 @@ const cursor = useEditorSelector((state) => state.selection.main.head);
 
 - 不对全文构建 decoration。
 - 不在每次按键时同步解析全文。
-- 大文件降级：超过 200k UTF-16 单元关闭块级 Widget；超过 2M 单元完全关闭 Live Preview（见 §5.5）。
+- 大文件降级：超过 400k UTF-16 单元关闭块级 Widget；超过 2M 单元完全关闭 Live Preview（见 §5.5）。
 - 装饰缓存按「文档版本 + 视口 + 光标行」失效。
 
 **插件扩展方式**
@@ -580,18 +580,20 @@ Markdown → markdown-it (+ plugins) → HTML → sanitize-html → postMessage 
 
 ### 5.5 大文件策略
 
-**实施现状（v0.1.4）：** 已按 UTF-16 单元分级落地；Rust 的字节上限统一为 16 MiB（打开/写入/索引/watcher 共用 `MAX_DOCUMENT_BYTES`），与预览分档相互独立。
+**实施现状（v0.1.6）：** 已按 UTF-16 单元分级落地；Rust 的字节上限统一为 16 MiB（打开/写入/索引/watcher 共用 `MAX_DOCUMENT_BYTES`），与预览分档相互独立。
+
+full 档上限自 v0.1.6 起为 400,000：逐端点生成的接口文档（240 KB / 约 250 张表，211,761 单元）原先只超出旧上限 6%，全部表格退回源码；实测该体量下块的 StateField 每次按键约 13 ms，仍在单帧内。
 
 | 文档规模（UTF-16 单元） | 策略 |
 |---|---|
-| ≤ 200,000 | **full**：行内 + 块级 Widget、完整 Live Preview、大纲 |
-| 200,001 – 2,000,000 | **partial**：仅行内装饰；代码块、表格、图片、Mermaid 等块级组件回退源码；Minimap 仍可用（≤100k 行 / ≤2M 单元） |
+| ≤ 400,000 | **full**：行内 + 块级 Widget、完整 Live Preview、大纲（大纲另有 200,000 上限） |
+| 400,001 – 2,000,000 | **partial**：仅行内装饰；代码块、表格、图片、Mermaid 等块级组件回退源码；Minimap 仍可用（≤100k 行 / ≤2M 单元） |
 | > 2,000,000 | **source**：关闭 Live Preview；源码 + 语法高亮；状态栏提示 |
 | 文件字节 > 16 MiB | Rust 拒绝**打开**；保存上限同为 16 MiB；不是预览分档 |
 
 实现要点：
 
-- 常量：`PREVIEW_FULL_MAX_UNITS=200_000`、`PREVIEW_PARTIAL_MAX_UNITS=2_000_000`、`SYNTAX_TREE_BUDGET_MS=8`。
+- 常量：`PREVIEW_FULL_MAX_UNITS=400_000`、`PREVIEW_PARTIAL_MAX_UNITS=2_000_000`、`SYNTAX_TREE_BUDGET_MS=8`。
 - `syntaxTree` 只在需要时 `ensureSyntaxTree`；超过阈值不请求全量。
 - 当前没有独立预览面板；因此“预览默认关闭”只对 Live Preview 生效。
 - 大纲在 200k 单元内扫描；Minimap 限制 100k 行。
@@ -1515,7 +1517,7 @@ bench/fixtures/
 
 | 风险 | 概率 | 影响 | 当前状态 | 缓解 |
 |---|---|---|---|---|
-| Live Preview 在 10MB 文档下退化 | 中 | 高 | 已缓解：200k/2M 分档，10MiB 关闭 LP | 视口装饰 + 阈值降级 + 补 CI 基准门禁 |
+| Live Preview 在 10MB 文档下退化 | 中 | 高 | 已缓解：400k/2M 分档，10MiB 关闭 LP | 视口装饰 + 阈值降级 + 补 CI 基准门禁 |
 | WebView 差异导致 Worker/iframe 行为不一致 | 中 | 高 | 未发生（无插件运行时） | P3 前三平台实机矩阵；module worker 回退方案 |
 | 插件权限模型过度复杂 | 中 | 中 | 未验证（P3） | v1 只开放低风险贡献点；提供模板与调试器 |
 | 市场冷启动 | 高 | 中 | 未开始 | 第一方插件先行；兼容 VS Code/TextMate 主题 |

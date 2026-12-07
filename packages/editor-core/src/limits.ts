@@ -1,16 +1,22 @@
 /**
  * Single source of truth for Live Preview affordability.
  *
- * `full`    <= 200_000 UTF-16 units: inline formatting + block widgets.
+ * `full`    <= 400_000 UTF-16 units: inline formatting + block widgets.
  * `partial` <= 2_000_000 units: inline formatting only; block widgets stay
  *           source because their layout/rendering cost is unbounded.
  * `source`  > 2_000_000 units: Live Preview is disabled entirely.
+ *
+ * The full boundary is 400_000, not 200_000, because generated API references
+ * (one table per endpoint, ~250 tables at 240 KB) sit just past the old line
+ * and lost every block widget. At 211_761 units the block fields cost ~13 ms
+ * per keystroke, which still fits a frame; the bounds below keep 1 MiB
+ * documents on inline-only preview.
  *
  * `MAX_FILE_BYTES` deliberately does not live here: Rust owns the 10MiB
  * read/write limit, while this module only decides whether preview decoration
  * is affordable.
  */
-export const PREVIEW_FULL_MAX_UNITS = 200_000;
+export const PREVIEW_FULL_MAX_UNITS = 400_000;
 export const PREVIEW_PARTIAL_MAX_UNITS = 2_000_000;
 
 export type PreviewTier = "full" | "partial" | "source";

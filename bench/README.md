@@ -50,7 +50,9 @@ BENCH_SKIP_RUST=1 pnpm bench
 
 10/16 MiB 默认关闭 Live Preview（`PREVIEW_PARTIAL_MAX_UNITS = 2_000_000`，只有 source 档关闭），所以 `decorate_ms` 记为 `skipped`、装饰规格为 0，而不是伪造一个全量装饰耗时。`open_ms` 对大文件只是状态创建；真实首屏以手动 Tauri 的 AX 上界为准。
 
-1 MiB（1,048,576 UTF-16 units）落在 **partial** 档（`200_000 < units ≤ 2_000_000`）：行内装饰仍运行，11 个块级组件关闭。不要把 1 MiB 的数字当作 full 档基线。
+1 MiB（1,048,576 UTF-16 units）落在 **partial** 档（`400_000 < units ≤ 2_000_000`）：行内装饰仍运行，11 个块级组件关闭。不要把 1 MiB 的数字当作 full 档基线。
+
+full 档上限自 v0.1.6 起由 200,000 提到 400,000（240 KB 的逐端点接口文档会刚好越过旧上限，导致全部表格退回源码）。400,000 边界本身的 open/decorate/key 数字尚未重测，见“已知限制”。
 
 ## 真实 Tauri 手动记录
 

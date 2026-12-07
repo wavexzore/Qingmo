@@ -301,3 +301,17 @@ test("opens a table link on a plain click in a read-only document", async ({ pag
   await link.click();
   await expect.poll(() => getOpenedLinks(page)).toEqual([target]);
 });
+
+test("renders tables in a document past the old 200k block-widget cap", async ({ page }) => {
+  // 240 KB generated API references put one table per endpoint and used to sit
+  // a few percent past the cap, so every table came back as raw Markdown.
+  const path = "/docs/large-table.md";
+  const doc = `| 名称 | 数量 |\n| :--- | ---: |\n| 苹果 | 2 |\n\n${"填充段落。\n\n".repeat(32_800)}`;
+  expect(doc.length).toBeGreaterThan(200_000);
+
+  await openApp(page, [{ path, text: doc }]);
+  await openSeededFile(page, "large-table.md");
+
+  await expect(page.locator(".cm-md-table-block")).toBeVisible();
+  await expect(page.getByTestId("status-bar")).not.toContainText("精简预览");
+});

@@ -62,7 +62,7 @@ describe("StatusBar save actions", () => {
     expect(screen.getByTestId("partial-preview-hint")).toHaveTextContent("精简预览");
     expect(screen.getByTestId("partial-preview-hint")).toHaveAttribute(
       "title",
-      expect.stringContaining("200,000"),
+      expect.stringContaining("400,000"),
     );
     expect(screen.queryByTestId("large-file-hint")).not.toBeInTheDocument();
   });
