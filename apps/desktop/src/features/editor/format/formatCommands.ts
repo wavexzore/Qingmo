@@ -165,18 +165,33 @@ function inEditableRegion(session: EditorSession, readOnly: boolean, inline: boo
   return false;
 }
 
-/** Whether a link can be inserted at this exact position (not just anywhere in
- * the selection): `applyLink` writes at `main.from`, so a reverse selection
- * starting inside a table must stay disabled. */
-function writableAt(session: EditorSession, readOnly: boolean, pos: number): boolean {
+/**
+ * A link labels everything from `main.from` to `main.to`, so every line on the
+ * way must survive being inside the label. `applyLink` ignores other ranges,
+ * hence only the main one is checked. Fence content is plain text and stays
+ * writable; delimiters and tables/frontmatter do not.
+ */
+function linkWritable(session: EditorSession, readOnly: boolean): boolean {
   const view = session.attachedView;
   if (readOnly || !view) return false;
   const state = view.state;
-  const clamped = Math.max(0, Math.min(pos, state.doc.length));
-  const line = state.doc.lineAt(clamped);
-  const prefixEnd = line.from + parseLinePrefix(line.text).end;
-  const candidate = detectFormatContext(state, Math.min(line.to, prefixEnd + 1), 1).region;
-  return candidate === "prose" || candidate === "link" || candidate === "codeBlock";
+  const range = state.selection.main;
+  const first = state.doc.lineAt(range.from).number;
+  const last = state.doc.lineAt(range.to).number;
+  // One protection pass, then only probe the protected lines instead of
+  // parsing once per line of a large selection.
+  const guarded = protectedLines(state, first, last);
+  const delimiters = protectedLines(state, first, last, true);
+  for (let number = first; number <= last; number += 1) {
+    if (!guarded.has(number)) continue;
+    if (delimiters.has(number)) return false;
+    const line = state.doc.line(number);
+    const prefixEnd = line.from + parseLinePrefix(line.text).end;
+    if (detectFormatContext(state, Math.min(line.to, prefixEnd + 1), 1).region !== "codeBlock") {
+      return false;
+    }
+  }
+  return true;
 }
 
 function selectedText(state: EditorSession["editorState"]): string {
@@ -287,7 +302,7 @@ export function buildFormatCommands({
     titleKey: "commands:format.link",
     category: "commands:category.format",
     keybinding: "Mod+Alt+K",
-    when: () => writableAt(session, locked(), session.attachedView?.state.selection.main.from ?? 0),
+    when: () => linkWritable(session, locked()),
     menu: MENU_ACTIONS["format.link"],
     toolbar: { group: "link", order: 1 },
     run: () => {

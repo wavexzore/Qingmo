@@ -203,6 +203,18 @@ describe("format command table", () => {
       expect(link?.when?.()).toBe(false);
       context.view.dispatch({ selection: { anchor: 13, head: 17 } });
       expect(link?.when?.()).toBe(true);
+      context.view.dispatch({
+        changes: { from: 0, to: context.view.state.doc.length, insert: "para\n\n| a |\n| - |\n" },
+        selection: { anchor: 0, head: 12 },
+      });
+      expect(link?.when?.()).toBe(false);
+      context.view.dispatch({
+        changes: { from: 0, to: context.view.state.doc.length, insert: "```\ncode\n```\n" },
+        selection: { anchor: 1 },
+      });
+      expect(link?.when?.()).toBe(false);
+      context.view.dispatch({ selection: { anchor: 6 } });
+      expect(link?.when?.()).toBe(true);
     } finally {
       context.cleanup();
     }
