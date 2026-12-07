@@ -250,3 +250,13 @@ describe("readFormatState", () => {
     expect(mixed.link?.href).toBe("https://e.test");
   });
 });
+
+describe("short Setext underlines", () => {
+  it("reads one or two dashes as a level-2 heading", () => {
+    for (const underline of ["-", "--"]) {
+      const doc = `Title\n${underline}`;
+      const state = stateFor(doc, { anchor: doc.length, head: doc.length });
+      expect(readFormatState(state).heading).toBe(2);
+    }
+  });
+});

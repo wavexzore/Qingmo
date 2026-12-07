@@ -210,6 +210,13 @@ describe("thematic breaks", () => {
     }
   });
 
+  it("treats one or two dashes as a Setext underline", () => {
+    for (const underline of ["-", "--"]) {
+      const doc = `Title\n${underline}`;
+      expect(run(doc, 0, doc.length, "heading1")).toBe("# Title\n");
+    }
+  });
+
   it("still formats a real list item and a break below a heading", () => {
     expect(run("- item", 0, 6, "heading1")).toBe("- # item");
     expect(run("A\n---\n---", 0, 9, "heading1")).toBe("# A\n---");

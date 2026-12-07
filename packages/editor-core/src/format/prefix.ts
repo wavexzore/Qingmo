@@ -136,9 +136,18 @@ function underlineAt(
 ): { level: 1 | 2; start: number } | null {
   if (source.heading || sourceContent.trim() === "") return null;
   const underline = parseLinePrefix(underlineText);
-  if (quoteDepth(underline.quote) !== quoteDepth(source.quote) || underline.list) return null;
-  const gap = /^[ \t]*/.exec(underlineText.slice(underline.end))?.[0].length ?? 0;
-  const start = underline.end + gap;
+  if (quoteDepth(underline.quote) !== quoteDepth(source.quote) || underline.heading) return null;
+  // `-`/`--` parse as an empty bullet marker; CommonMark still reads them as
+  // Setext underlines. Real list markers always have a gap or content.
+  const rest = underlineText.slice(underline.end);
+  const bareDash =
+    underline.list?.kind === "ul" &&
+    underline.list.marker === "-" &&
+    underline.list.gap === "" &&
+    rest.trim() === "";
+  if (underline.list && !bareDash) return null;
+  const gap = /^[ \t]*/.exec(rest)?.[0].length ?? 0;
+  const start = bareDash ? underline.end - underline.list!.marker.length : underline.end + gap;
   // The underline may sit up to three columns deeper than the heading text
   // starts; beyond that Markdown reads it as a paragraph continuation.
   if (start < source.end || start - source.end > 3) return null;

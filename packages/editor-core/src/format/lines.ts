@@ -26,7 +26,7 @@ export function selectedLineNumbers(state: EditorState, from: number, to: number
 }
 
 /** Cheap pre-check; only a `=`/`---` next line can be a Setext underline. */
-const POSSIBLE_UNDERLINE = /^[ \t>]*(?:=+|-{3,})[ \t]*$/;
+const POSSIBLE_UNDERLINE = /^[ \t>]*(?:=+|-+)[ \t]*$/;
 
 export function formatLine(state: EditorState, number: number): FormatLine {
   const line = state.doc.line(number);
