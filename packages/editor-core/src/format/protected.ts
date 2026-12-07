@@ -104,6 +104,7 @@ function delimiterLines(doc: Text): LineSets {
     quoteDepth: number;
     indent: number;
     listCol: number | null;
+    inList: boolean;
   } | null = null;
   let math = false;
   const lines = source.split("\n");
@@ -127,7 +128,7 @@ function delimiterLines(doc: Text): LineSets {
         const listCol = prefix.list ? indentColumns(prefix.indent) + prefix.quote.length : null;
         if (
           quoteDepth < fence.quoteDepth ||
-          (quoteDepth === fence.quoteDepth && indent < fence.indent) ||
+          (fence.inList && quoteDepth === fence.quoteDepth && indent < fence.indent) ||
           (fence.listCol !== null && listCol !== null && listCol <= fence.listCol)
         ) {
           fence = null;
@@ -171,6 +172,7 @@ function delimiterLines(doc: Text): LineSets {
         quoteDepth: (prefix.quote.match(/>/g) ?? []).length,
         indent: listIndent ?? markerBase ?? content,
         listCol: prefix.list ? indentColumns(prefix.indent) + prefix.quote.length : null,
+        inList: markerBase !== null || listIndent !== null,
       };
       sets.delimiters.add(number);
       continue;

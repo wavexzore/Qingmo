@@ -316,6 +316,12 @@ describe("code blocks", () => {
   });
 
   it("recognizes quoted fences indented after the marker", () => {
+    const loose = ">   ```\n> x\n>   ```\n";
+    const looseState = createEditorState({ doc: loose, selection: { anchor: 0, head: loose.length } });
+    expect([...protectedLines(looseState, 1, looseState.doc.lines)].sort((a, b) => a - b)).toEqual([
+      1, 2, 3,
+    ]);
+    expect(applyBlockFormat(looseState, "heading2")).toBeNull();
     const doc = "> para\n>   ```\n>   x\n>   ```\n\ntail\n";
     const state = createEditorState({ doc, selection: { anchor: 0, head: doc.length } });
     expect([...protectedLines(state, 1, state.doc.lines)].sort((a, b) => a - b)).toEqual([2, 3, 4]);
