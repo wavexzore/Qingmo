@@ -389,7 +389,13 @@ describe("code blocks", () => {
       const state = createEditorState({ doc, selection: { anchor: 0, head: doc.length } });
       expect([...protectedLines(state, 4, 6)].sort((a, b) => a - b)).toEqual([4, 5, 6]);
       const fence = doc.split("\n").slice(3, 6);
-      expect(state.update(applyBlockFormat(state, "heading2")!).state.doc.toString().split("\n").slice(3, 6)).toEqual(fence);
+      expect(
+        state
+          .update(applyBlockFormat(state, "heading2")!)
+          .state.doc.toString()
+          .split("\n")
+          .slice(3, 6),
+      ).toEqual(fence);
     }
   });
 
