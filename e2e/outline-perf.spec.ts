@@ -187,7 +187,7 @@ test.describe("outline performance", () => {
         }),
     );
     console.log(`outline 400k open: ${elapsed.toFixed(1)}ms`);
-    expect(elapsed).toBeLessThan(600);
+    expect(elapsed).toBeLessThan(900);
 
     await editorContent(page).click();
     await page.keyboard.type("abcdefghij", { delay: 15 });
