@@ -85,6 +85,7 @@ export const editor = {
     editLink: "Edit link",
     insertLink: "Insert link",
     clipboardError: "Clipboard unavailable; use ⇧right-click for the native menu",
+    editStale: "Document changed; copied text was not cut",
     clipboardEmpty: "Clipboard is empty",
   },
   empty: {

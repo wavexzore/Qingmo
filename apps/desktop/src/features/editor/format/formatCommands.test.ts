@@ -231,7 +231,7 @@ describe("format command table", () => {
       context.view.dispatch({ changes: { from: 5, insert: "!" } });
       context.view.contentDOM.dispatchEvent(new CompositionEvent("compositionend"));
       expect(context.session.readText()).toBe("hello!\n");
-      expect(context.pushToast).not.toHaveBeenCalled();
+      expect(context.pushToast).toHaveBeenCalledWith("editor:contextMenu.editStale");
     } finally {
       context.cleanup();
     }

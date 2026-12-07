@@ -394,7 +394,10 @@ export function buildFormatCommands({
         // it actually applies to, but keep the copied selection when the
         // document is still the same.
         const applied = session.edit((state) => {
-          if (!state.doc.eq(before.doc)) return null;
+          if (!state.doc.eq(before.doc)) {
+            pushToast(t("editor:contextMenu.editStale"));
+            return null;
+          }
           return {
             changes: deleteRanges(state, before.selection).map((range) => ({
               ...range,

@@ -83,6 +83,7 @@ export const editor = {
     editLink: "编辑链接",
     insertLink: "插入链接",
     clipboardError: "剪贴板不可用，可用 ⇧右键 打开原生菜单",
+    editStale: "文档已变化，剪贴板内容未删除",
     clipboardEmpty: "剪贴板为空",
   },
   empty: {
