@@ -365,6 +365,16 @@ describe("code blocks", () => {
     );
   });
 
+  it("does not treat a fence after an outdented paragraph as list content", () => {
+    const doc = "- item\n\n para\n    ```\n    x\n    ```\n";
+    const state = createEditorState({ doc });
+    const line = state.doc.line(4);
+    expect([...protectedLines(state, 4, 4)]).toEqual([]);
+    expect(run(doc, line.from, line.to, "heading2")).toBe(
+      "- item\n\n para\n    ## ```\n    x\n    ```\n",
+    );
+  });
+
   it("removes a fence opened behind a list marker", () => {
     expect(run("- item\n- ```\n  code\n  ```", 0, 24, "codeBlock")).toBe("- item\n  code\n");
   });
