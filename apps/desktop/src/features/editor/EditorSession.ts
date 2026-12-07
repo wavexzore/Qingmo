@@ -827,15 +827,12 @@ export class EditorSession {
       throw new Error("editor session is disposed");
     }
     const state = this.currentState;
-    const transaction = state.update({
+    // Delegate so read-only, IME and undo isolation stay identical to every
+    // other write; this used to bypass all three.
+    this.edit({
       changes: { from: 0, to: state.doc.length, insert: markdown },
       selection: { anchor: 0 },
     });
-    if (this.view) {
-      this.view.dispatch(transaction);
-      return;
-    }
-    this.commitState(transaction);
   }
 
   /** SaveCoordinator subscribes here; the session never imports it. */

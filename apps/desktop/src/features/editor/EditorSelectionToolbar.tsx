@@ -197,6 +197,7 @@ export function EditorSelectionToolbar({
       onClose("escape");
     } else if (event.key === "Tab") {
       event.preventDefault();
+      restoreFocus();
       onClose("tab");
     }
   };

@@ -8,6 +8,7 @@ import {
   DEFAULT_EDITOR_UI_COPY,
   editorUiCopy,
   imageSrcResolver,
+  setReadOnlyEffect,
   type EditorUiCopy,
 } from "@qingmo/editor-core";
 import { EditorSession, UNTITLED_DOC_TOKEN } from "./EditorSession";
@@ -638,6 +639,29 @@ describe("EditorSession", () => {
     expect(changes).toHaveBeenCalledTimes(1);
     unsubscribe();
     session.dispose();
+  });
+
+  it("edit honors the read-only facet as well as the snapshot flag", () => {
+    const session = EditorSession.create(payload());
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const view = new EditorView({ state: session.editorState, parent });
+    session.attach(view);
+
+    try {
+      view.dispatch({ effects: setReadOnlyEffect(true) });
+      expect(view.state.readOnly).toBe(true);
+      expect(session.edit({ changes: { from: 0, insert: "x" } })).toBe(false);
+      expect(session.readText()).toBe("# Hello\n\nbody\n");
+
+      view.dispatch({ effects: setReadOnlyEffect(false) });
+      expect(session.edit({ changes: { from: 0, insert: "x" } })).toBe(true);
+    } finally {
+      session.detach(view);
+      view.destroy();
+      parent.remove();
+      session.dispose();
+    }
   });
 
   it("edit rejects read-only sessions and empty specs", () => {

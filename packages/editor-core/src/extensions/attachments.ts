@@ -37,6 +37,12 @@ export function attachments(options: AttachmentsOptions): Extension {
     if (files.length === 0) {
       return false;
     }
+    // Read-only documents have no save path (no dirty, no autosave, no draft),
+    // so an image inserted here would silently vanish on close while its asset
+    // was already written to disk. Refuse before uploading.
+    if (view.state.readOnly) {
+      return false;
+    }
     void (async () => {
       try {
         const markdown = await options.onImageFiles(files);

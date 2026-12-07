@@ -1,3 +1,4 @@
+import { EditorSelection, EditorState, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -125,6 +126,28 @@ describe("selection toolbar trigger", () => {
     }
   });
 
+  it("stays hidden in a fenced code block and during IME composition", () => {
+    const fenced = setup("```\ncode here\n```\n");
+    try {
+      select(fenced.view, 5, 9);
+      expect(fenced.view.state.selection.main.empty).toBe(false);
+      drag();
+      expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+    } finally {
+      fenced.cleanup();
+    }
+
+    const context = setup();
+    try {
+      select(context.view, 0, 5);
+      Object.defineProperty(context.view, "composing", { configurable: true, value: true });
+      drag();
+      expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+    } finally {
+      context.cleanup();
+    }
+  });
+
   it("does not appear before the delay finishes", () => {
     const context = setup();
     try {
@@ -213,13 +236,19 @@ describe("selection toolbar trigger", () => {
     }
   });
 
-  it("stays visible but disables every item on read-only", () => {
+  it("shows a disabled toolbar on read-only and pulls focus into the editor", () => {
     const context = setup("hello", true);
     try {
-      select(context.view, 0, 5);
+      act(() => {
+        context.view.dispatch({ selection: { anchor: 0, head: 5 } });
+      });
+      // Read-only contenteditable=false does not take focus from a click.
+      context.view.contentDOM.blur();
+      expect(context.view.hasFocus).toBe(false);
       drag();
       const toolbar = screen.getByRole("toolbar");
       expect(toolbar).toBeInTheDocument();
+      expect(context.view.hasFocus).toBe(true);
       for (const button of screen.getAllByRole("button")) {
         expect(button).toBeDisabled();
       }
@@ -272,6 +301,30 @@ describe("selection toolbar interactions", () => {
     }
   });
 
+  it("keeps a live selection through bold, unbold, italic and clear", async () => {
+    const context = setup("hello world");
+    try {
+      select(context.view, 0, 5);
+      drag();
+      const step = async (name: RegExp) => {
+        fireEvent.click(screen.getByRole("button", { name }));
+        await flush();
+        expect(context.view.state.selection.main.empty).toBe(false);
+        expect(screen.getByRole("toolbar")).toBeInTheDocument();
+      };
+      await step(/加粗/);
+      expect(context.session.readText()).toBe("**hello** world");
+      await step(/加粗/);
+      expect(context.session.readText()).toBe("hello world");
+      await step(/斜体/);
+      expect(context.session.readText()).toBe("*hello* world");
+      await step(/清除格式/);
+      expect(context.session.readText()).toBe("hello world");
+    } finally {
+      context.cleanup();
+    }
+  });
+
   it("roves with arrows and activates with Enter", async () => {
     const context = setup();
     try {
@@ -296,6 +349,47 @@ describe("selection toolbar interactions", () => {
       select(context.view, 0, 5);
       drag();
       fireEvent.keyDown(screen.getByRole("toolbar"), { key: "Escape" });
+      expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+      expect(context.view.hasFocus).toBe(true);
+    } finally {
+      context.cleanup();
+    }
+  });
+
+  it("stays visible for a secondary-only selection and bolds both ranges", async () => {
+    const context = setup("hello world");
+    try {
+      act(() => {
+        context.view.dispatch({
+          effects: StateEffect.appendConfig.of(EditorState.allowMultipleSelections.of(true)),
+        });
+        context.view.dispatch({
+          selection: EditorSelection.create([
+            EditorSelection.range(0, 5),
+            EditorSelection.range(6, 11),
+          ]),
+        });
+        context.view.focus();
+      });
+      drag();
+      expect(screen.getByRole("toolbar")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: /加粗/ }));
+      await flush();
+      expect(context.session.readText()).toBe("**hello** **world**");
+      expect(context.view.state.selection.ranges).toHaveLength(2);
+      for (const range of context.view.state.selection.ranges) expect(range.empty).toBe(false);
+    } finally {
+      context.cleanup();
+    }
+  });
+
+  it("closes on Tab and returns focus to the editor", () => {
+    const context = setup();
+    try {
+      select(context.view, 0, 5);
+      drag();
+      fireEvent.keyDown(screen.getByRole("toolbar"), { key: "Tab" });
       expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
       expect(context.view.hasFocus).toBe(true);
     } finally {

@@ -27,6 +27,7 @@ import type {
   WorkspaceListing,
 } from "@qingmo/shared";
 
+import { MAX_DOCUMENT_BYTES } from "../clipboard";
 import { COMMANDS, type CommandName } from "./commands";
 import { AppError } from "./errors";
 import type {
@@ -36,7 +37,8 @@ import type {
   LivePreviewRequest,
 } from "./port";
 
-export const FAKE_MAX_FILE_BYTES = 16 * 1024 * 1024;
+// Mirrors the Rust MAX_DOCUMENT_BYTES the fake stands in for.
+export const FAKE_MAX_FILE_BYTES = MAX_DOCUMENT_BYTES;
 export const FAKE_MAX_DRAFT_BYTES = 2 * 1024 * 1024;
 const FAKE_MAX_DRAFT_COUNT = 20;
 const FAKE_MAX_DRAFT_TOTAL_BYTES = 8 * 1024 * 1024;

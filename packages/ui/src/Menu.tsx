@@ -15,6 +15,8 @@ export interface MenuItemSpec {
   shortcut?: string;
   kind?: "command" | "checkbox" | "radio";
   checked?: boolean | "mixed";
+  /** Destructive actions keep the danger colour in both menu levels. */
+  tone?: "danger";
   disabled?: boolean;
   onSelect(): void | Promise<void>;
 }
@@ -158,6 +160,8 @@ export function Menu({
     [entries],
   );
 
+  const focusFirstRef = useRef(false);
+
   useLayoutEffect(() => {
     const element = menuRef.current;
     if (!element) return;
@@ -173,6 +177,11 @@ export function Menu({
     element.dataset.side = placement.side;
     element.dataset.align = placement.align;
     setPositioned(true);
+    // Position is recomputed on every render, but the roving focus must only
+    // be seeded once: otherwise any parent re-render (autosave status, toast,
+    // toolbar tick) yanks the user back to the first item.
+    if (focusFirstRef.current) return;
+    focusFirstRef.current = true;
     const first = focusable[0];
     if (first !== undefined) focusItem(first);
   }, [anchor.x, anchor.y, focusable, focusItem]);
@@ -199,6 +208,20 @@ export function Menu({
     panel.dataset.align = placement.align;
   }, [id, submenu]);
 
+  // ArrowRight/click mounts the submenu; move focus into it so the keyboard
+  // path is not left stranded on the parent item.
+  useLayoutEffect(() => {
+    if (!submenu) return;
+    const panel = document.getElementById(`${id}-submenu`);
+    if (!panel) return;
+    const nodes = Array.from(panel.querySelectorAll<HTMLElement>(focusableSelector));
+    const first = nodes.find((node) => node.getAttribute("aria-disabled") !== "true");
+    if (!first) return;
+    for (const node of nodes) node.tabIndex = -1;
+    first.tabIndex = 0;
+    first.focus({ preventScroll: true });
+  }, [id, submenu]);
+
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
@@ -218,10 +241,14 @@ export function Menu({
       close("scroll");
     };
     const onResize = () => close("resize");
+    // Switching apps leaves the menu floating over a window the user is no
+    // longer interacting with.
+    const onBlur = () => close("outside");
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", onResize);
+    window.addEventListener("blur", onBlur);
     return () => {
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("keydown", onKeyDown, true);
@@ -235,7 +262,18 @@ export function Menu({
 
   useEffect(
     () => () => {
-      if (reasonRef.current !== "outside") restore();
+      if (reasonRef.current !== "outside") {
+        restore();
+        return;
+      }
+      // A close("outside") already let the click move focus; only a bare
+      // unmount (document reload, session swap) needs help, because React
+      // removes the focused node and focus falls to <body>.
+      if (closedRef.current) return;
+      const active = document.activeElement;
+      const root = menuRef.current;
+      if (!active || active === document.body || active === root || root?.contains(active))
+        restore();
     },
     [restore],
   );
@@ -316,7 +354,7 @@ export function Menu({
       if (last !== undefined) focusItem(last);
     } else if (event.key === "ArrowRight") {
       const entry = targetEntry ?? entries[activeIndex];
-      if (entry && isSubmenu(entry)) {
+      if (entry && isSubmenu(entry) && !entry.disabled) {
         event.preventDefault();
         const node = menuRef.current?.querySelector<HTMLElement>(`[data-entry-id="${entry.id}"]`);
         if (node) openSubmenu(entry, node);
@@ -332,7 +370,7 @@ export function Menu({
       if (entry && isItem(entry)) {
         event.preventDefault();
         activate(entry);
-      } else if (entry && isSubmenu(entry)) {
+      } else if (entry && isSubmenu(entry) && !entry.disabled) {
         event.preventDefault();
         const node = menuRef.current?.querySelector<HTMLElement>(`[data-entry-id="${entry.id}"]`);
         if (node) openSubmenu(entry, node);
@@ -367,6 +405,11 @@ export function Menu({
         )}
         onMouseDown={(event) => event.preventDefault()}
         onContextMenu={(event) => event.preventDefault()}
+        // The submenu anchors to a row; once the main list scrolls, the row
+        // moves. Closing it is cheaper and less confusing than chasing it.
+        onScroll={() => {
+          if (submenu) closeSubmenu();
+        }}
         onKeyDown={onMainKeyDown}
       >
         {entries.map((entry, index) => {
@@ -391,13 +434,16 @@ export function Menu({
                 )}
                 onPointerEnter={(event) => {
                   clearCloseTimer();
-                  if (expanded) return;
+                  if (expanded || entry.disabled) return;
                   const node = event.currentTarget;
                   if (openTimer.current) clearTimeout(openTimer.current);
                   openTimer.current = setTimeout(() => openSubmenu(entry, node), 120);
                 }}
                 onFocus={() => setActiveIndex(index)}
-                onClick={(event) => openSubmenu(entry, event.currentTarget)}
+                onClick={(event) => {
+                  if (entry.disabled) return;
+                  openSubmenu(entry, event.currentTarget);
+                }}
               >
                 <span>{entry.label}</span>
                 <span aria-hidden="true">›</span>
@@ -416,6 +462,7 @@ export function Menu({
               className={cx(
                 "grid min-h-8 grid-cols-[1rem_1fr_auto] items-center gap-2 rounded-sm px-2 text-ink outline-none",
                 index === activeIndex && "bg-accent text-surface-raised",
+                entry.tone === "danger" && "text-danger",
                 entry.disabled && "text-ink-faint",
               )}
               onPointerEnter={(event) => {
@@ -446,16 +493,51 @@ export function Menu({
               id={`${id}-submenu`}
               role="menu"
               aria-label={submenu.label}
-              className="fixed z-[calc(var(--qm-z-menu)+1)] min-w-52 max-w-[calc(100vw-16px)] rounded-md border border-line-strong bg-surface-raised p-1 text-xs shadow-xl"
+              className="fixed z-[calc(var(--qm-z-menu)+1)] max-h-[min(60vh,420px)] min-w-52 max-w-[calc(100vw-16px)] overflow-y-auto rounded-md border border-line-strong bg-surface-raised p-1 text-xs shadow-xl outline-none"
               onMouseDown={(event) => event.preventDefault()}
               onPointerEnter={clearCloseTimer}
               onKeyDown={(event) => {
+                const panel = event.currentTarget;
+                const nodes = Array.from(panel.querySelectorAll<HTMLElement>(focusableSelector));
+                const current = nodes.indexOf(
+                  (event.target as HTMLElement).closest<HTMLElement>(
+                    focusableSelector,
+                  ) as HTMLElement,
+                );
+                const move = (index: number) => {
+                  const target = nodes[index];
+                  if (!target) return;
+                  for (const node of nodes) node.tabIndex = -1;
+                  target.tabIndex = 0;
+                  target.focus({ preventScroll: true });
+                };
                 if (event.key === "Escape" || event.key === "ArrowLeft") {
-                  event.preventDefault();
                   const parent = submenuParentRef.current;
                   closeSubmenu();
                   parent?.focus();
+                } else if (event.key === "ArrowDown") {
+                  move(current < 0 ? 0 : (current + 1) % nodes.length);
+                } else if (event.key === "ArrowUp") {
+                  move(
+                    current < 0 ? nodes.length - 1 : (current - 1 + nodes.length) % nodes.length,
+                  );
+                } else if (event.key === "Home") {
+                  move(0);
+                } else if (event.key === "End") {
+                  move(nodes.length - 1);
+                } else if (event.key === "Enter" || event.key === " ") {
+                  const node = (event.target as HTMLElement).closest<HTMLElement>(
+                    "[data-entry-id]",
+                  );
+                  const entry = submenu.items.find((item) => item.id === node?.dataset.entryId);
+                  if (entry && isItem(entry)) activate(entry);
+                } else if (event.key === "Tab") {
+                  close("tab");
+                } else {
+                  return;
                 }
+                event.preventDefault();
+                event.stopPropagation();
               }}
             >
               {submenu.items.map((entry) => {
@@ -476,9 +558,11 @@ export function Menu({
                     role={itemRole(entry)}
                     aria-checked={checked}
                     aria-disabled={entry.disabled ? "true" : undefined}
+                    data-entry-id={entry.id}
                     tabIndex={-1}
                     className={cx(
                       "grid min-h-8 grid-cols-[1rem_1fr_auto] items-center gap-2 rounded-sm px-2 text-ink outline-none hover:bg-accent hover:text-surface-raised focus:bg-accent focus:text-surface-raised",
+                      entry.tone === "danger" && "text-danger",
                       entry.disabled && "text-ink-faint",
                     )}
                     onPointerEnter={(event) => {

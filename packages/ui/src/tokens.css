@@ -176,6 +176,10 @@
   --qm-duration-slow: 240ms;
   --qm-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
+  /* Menus and toolbars portal to <body>; keep them above z-50 overlays
+     (toasts, dialogs) so an open menu never loses its click target. */
+  --qm-z-menu: 60;
+
   --qm-status-height: 30px;
   --qm-content-max: 72ch;
 }

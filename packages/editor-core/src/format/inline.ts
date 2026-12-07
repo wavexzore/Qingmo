@@ -51,6 +51,7 @@ interface Item {
   owner: number;
   mode: "wrap" | "unwrap" | "keep";
   marks: MarkRange | null;
+  deletions: { from: number; to: number }[];
   open: string;
   close: string;
   closeAt: number;
@@ -59,6 +60,7 @@ interface Item {
 
 interface Prepared {
   items: Item[];
+  itemsByOwner: Map<number, Item[]>;
   changesByOwner: Map<number, { from: number; to: number; insert: string }[]>;
   allCovered: boolean;
   anyChanges: boolean;
@@ -68,7 +70,6 @@ function exactMarks(state: EditorState, segment: Segment, format: InlineFormat):
   if (segment.from >= segment.to) return null;
   const spec = INLINE_SPECS[format];
   const { doc } = state;
-  ensureSyntaxTree(state, segment.to, 50);
   let node: SyntaxNode | null = syntaxTree(state).resolveInner(segment.from, 1);
   while (node && (node.name !== spec.node || node.from > segment.from || node.to < segment.to)) {
     node = node.parent;
@@ -170,16 +171,98 @@ function codeFence(text: string): string {
   return "`".repeat(longest + 1);
 }
 
-function wrapped(state: EditorState, format: InlineFormat, segment: Segment): Item {
+/** Inline nodes of `format` that overlap the segment. */
+function nodesTouching(state: EditorState, segment: Segment, format: InlineFormat): SyntaxNode[] {
   const spec = INLINE_SPECS[format];
-  const text = state.doc.sliceString(segment.from, segment.to);
+  const nodes: SyntaxNode[] = [];
+  syntaxTree(state).iterate({
+    from: segment.from,
+    to: segment.to,
+    enter(node) {
+      if (node.name !== spec.node) return;
+      if (node.from < segment.to && node.to > segment.from) nodes.push(node.node);
+    },
+  });
+  return nodes;
+}
+
+/**
+ * Grows a segment until every partially covered node of `format` is included.
+ * Toggling on a half-selected mark would otherwise leave a stray marker run
+ * inside the new wrap.
+ */
+function expandSegment(state: EditorState, segment: Segment, format: InlineFormat): Segment {
+  let { from, to } = segment;
+  for (let round = 0; round < 8; round += 1) {
+    const partial = nodesTouching(state, { from, to }, format).filter(
+      (node) => node.from < from || node.to > to,
+    );
+    if (partial.length === 0) break;
+    for (const node of partial) {
+      from = Math.min(from, node.from);
+      to = Math.max(to, node.to);
+    }
+  }
+  return { from, to };
+}
+
+/** Mark runs of every node of `format` fully covered by the segment. */
+function marksInside(state: EditorState, segment: Segment, format: InlineFormat): Segment[] {
+  const spec = INLINE_SPECS[format];
+  const deletions: Segment[] = [];
+  for (const node of nodesTouching(state, segment, format)) {
+    if (node.from < segment.from || node.to > segment.to) continue;
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      if (child.name === spec.mark) deletions.push({ from: child.from, to: child.to });
+    }
+  }
+  return deletions;
+}
+
+/** First/last surviving positions after removing the deleted mark runs. */
+function boundaryPositions(segment: Segment, deletions: readonly Segment[]): Segment | null {
+  let start = segment.from;
+  let end = segment.to;
+  for (const deletion of deletions) {
+    if (deletion.from === start && deletion.to > start) start = deletion.to;
+  }
+  for (let index = deletions.length - 1; index >= 0; index -= 1) {
+    const deletion = deletions[index];
+    if (deletion && deletion.to === end && deletion.from < end) end = deletion.from;
+  }
+  return start < end ? { from: start, to: end } : null;
+}
+
+/** Whether `pos` is the outer edge of an existing inline mark. */
+function structuralMark(state: EditorState, pos: number, side: "start" | "end"): boolean {
+  const tree = syntaxTree(state);
+  let node: SyntaxNode | null =
+    side === "start" ? tree.resolveInner(pos, 1) : tree.resolveInner(Math.max(0, pos - 1), -1);
+  for (; node; node = node.parent) {
+    if (!NODE_FORMATS.has(node.name)) continue;
+    return side === "start" ? node.from === pos : node.to === pos;
+  }
+  return false;
+}
+
+function wrapped(
+  state: EditorState,
+  format: InlineFormat,
+  segment: Segment,
+  deletions: readonly Segment[] = [],
+): Item {
+  const spec = INLINE_SPECS[format];
+  const { doc } = state;
   const base = {
     segment,
     owner: 0,
     marks: null,
+    deletions: [...deletions],
     empty: segment.from === segment.to,
     closeAt: segment.to,
   };
+  const edges = boundaryPositions(segment, deletions) ?? { from: segment.from, to: segment.to };
+  const text = doc.sliceString(edges.from, edges.to);
   if (format === "inlineCode") {
     const fence = codeFence(text);
     const pad =
@@ -189,14 +272,17 @@ function wrapped(state: EditorState, format: InlineFormat, segment: Segment): It
     return { ...base, mode: "wrap", open: fence + pad, close: pad + fence };
   }
   const edge = spec.marker.charAt(0);
-  const escapeStart = text.startsWith(edge);
-  const escapeEnd = text.endsWith(edge) && !(text.length === 1 && escapeStart);
+  const escapeStart = text.startsWith(edge) && !structuralMark(state, edges.from, "start");
+  const escapeEnd =
+    text.endsWith(edge) &&
+    !(text.length === 1 && escapeStart) &&
+    !structuralMark(state, edges.to, "end");
   return {
     ...base,
     mode: "wrap",
     open: spec.marker + (escapeStart ? "\\" : ""),
     close: (escapeEnd ? "\\" : "") + spec.marker,
-    closeAt: escapeEnd ? segment.to - 1 : segment.to,
+    closeAt: escapeEnd ? edges.to - 1 : segment.to,
   };
 }
 
@@ -204,34 +290,111 @@ function unwrapped(item: Item): Item {
   return { ...item, mode: "unwrap", open: "", close: "" };
 }
 
+interface CaretTarget {
+  segment: Segment;
+  insert: boolean;
+}
+
+/**
+ * Resolves an empty caret that is not inside a word. Markers cannot be typed
+ * into the line prefix (they would move `#`/`-` out of first position), so the
+ * caret first moves past the prefix and then past a touching marker run when
+ * one exists.
+ */
+function caretTarget(state: EditorState, caret: number, format: InlineFormat): CaretTarget {
+  const spec = INLINE_SPECS[format];
+  const edge = spec.marker.charAt(0);
+  const { doc } = state;
+  const line = doc.lineAt(caret);
+  let from = caret;
+  let to = caret;
+  while (from > line.from && doc.sliceString(from - 1, from) === edge) from -= 1;
+  while (to < line.to && doc.sliceString(to, to + 1) === edge) to += 1;
+  const run = to - from;
+
+  const wordWithin = (pos: number): Segment | null => {
+    const word = state.wordAt(Math.max(line.from, Math.min(pos, line.to)));
+    if (!word || word.from < line.from || word.to > line.to) return null;
+    return word;
+  };
+
+  if (run > 0) {
+    const opening = structuralMark(state, from, "start");
+    const closing = structuralMark(state, to, "end");
+    if (closing) {
+      const before = wordWithin(from - 1);
+      if (before) return { segment: before, insert: false };
+    }
+    if (opening) {
+      const after = wordWithin(to);
+      if (after) return { segment: after, insert: false };
+    }
+    if (!opening && !closing) {
+      const after = wordWithin(to);
+      if (after) return { segment: after, insert: false };
+      const before = wordWithin(from - 1);
+      if (before) return { segment: before, insert: false };
+    }
+    if (run >= spec.marker.length * 2) {
+      if (caret - from >= spec.marker.length && to - caret >= spec.marker.length) {
+        return { segment: { from: caret, to: caret }, insert: false };
+      }
+      const center =
+        caret <= from ? from + spec.marker.length : Math.max(from, to - spec.marker.length);
+      return { segment: { from: center, to: center }, insert: false };
+    }
+    return { segment: { from, to }, insert: false };
+  }
+  return { segment: { from: caret, to: caret }, insert: true };
+}
+
 function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boolean): Prepared {
   const ranges = state.selection.ranges;
-  const produced: { segment: Segment; owner: number; empty: boolean }[] = [];
+  const produced: { segment: Segment; owner: number; empty: boolean; insert: boolean }[] = [];
   ranges.forEach((range, owner) => {
     if (range.empty) {
-      const word = state.wordAt(range.head);
-      if (word) {
-        produced.push({ segment: { from: word.from, to: word.to }, owner, empty: false });
+      const caret = Math.max(0, Math.min(range.head, state.doc.length));
+      const line = state.doc.lineAt(caret);
+      const prefixEnd = Math.min(line.from + parseLinePrefix(line.text).end, line.to);
+      const clamped = Math.max(caret, prefixEnd);
+      const word = state.wordAt(clamped);
+      if (word && word.from >= line.from && word.to <= line.to) {
+        produced.push({
+          segment: { from: word.from, to: word.to },
+          owner,
+          empty: false,
+          insert: false,
+        });
       } else {
-        const caret = Math.max(0, Math.min(range.head, state.doc.length));
-        produced.push({ segment: { from: caret, to: caret }, owner, empty: true });
+        const target = caretTarget(state, clamped, format ?? "bold");
+        produced.push({
+          segment: target.segment,
+          owner,
+          empty: target.segment.from === target.segment.to,
+          insert: target.insert,
+        });
       }
       return;
     }
+    // One parse per range; per-segment `ensureSyntaxTree` calls re-run the
+    // parser and dominate large selections.
+    ensureSyntaxTree(state, range.to, 250);
     for (const segment of segmentsForRange(state, range)) {
-      produced.push({ segment, owner, empty: false });
+      const expanded =
+        format && !unwrapAll ? expandSegment(state, segment, format) : { ...segment };
+      produced.push({ segment: expanded, owner, empty: false, insert: false });
     }
   });
   produced.sort((a, b) => a.segment.from - b.segment.from || a.segment.to - b.segment.to);
 
-  const merged: { segment: Segment; owner: number; empty: boolean }[] = [];
+  const merged: { segment: Segment; owner: number; empty: boolean; insert: boolean }[] = [];
   for (const entry of produced) {
     const previous = merged[merged.length - 1];
     if (!entry.empty && previous && !previous.empty && entry.segment.from <= previous.segment.to) {
       previous.segment.to = Math.max(previous.segment.to, entry.segment.to);
       continue;
     }
-    merged.push({ segment: { ...entry.segment }, owner: entry.owner, empty: entry.empty });
+    merged.push({ ...entry, segment: { ...entry.segment } });
   }
 
   const items: Item[] = [];
@@ -239,7 +402,9 @@ function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boo
   for (const entry of merged) {
     if (entry.empty) {
       if (format && !unwrapAll) {
-        const item = wrapped(state, format, entry.segment);
+        const item = entry.insert
+          ? wrapped(state, format, entry.segment)
+          : { ...wrapped(state, format, entry.segment), open: "", close: "" };
         items.push({ ...item, owner: entry.owner, empty: true });
       }
       continue;
@@ -258,30 +423,44 @@ function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boo
         }
       }
     }
-    if (!marks) allCovered = false;
+    let segment = entry.segment;
+    let deletions: Segment[] = [];
+    if (marks) {
+      deletions = [...marks.opening, ...marks.closing];
+    } else if (formatForItem && !unwrapAll) {
+      // A half-covered marker run is re-wrapped as part of the whole node so
+      // its old marks can be replaced instead of escaped as body text.
+      if (nodesTouching(state, segment, formatForItem).length > 0) {
+        segment = expandSegment(state, segment, formatForItem);
+        deletions = marksInside(state, segment, formatForItem);
+      }
+    }
     const item: Item = {
-      segment: entry.segment,
+      segment,
       owner: entry.owner,
       mode: marks ? "unwrap" : "keep",
       marks,
+      deletions,
       open: "",
       close: "",
-      closeAt: entry.segment.to,
+      closeAt: segment.to,
       empty: false,
     };
     if (!marks && formatForItem && !unwrapAll) {
-      const wrappedItem = wrapped(state, formatForItem, entry.segment);
+      const wrappedItem = wrapped(state, formatForItem, segment, deletions);
       item.mode = "wrap";
       item.open = wrappedItem.open;
       item.close = wrappedItem.close;
       item.closeAt = wrappedItem.closeAt;
     }
+    if (!marks) allCovered = false;
     items.push(item);
   }
 
   if (allCovered && !unwrapAll) {
-    for (const item of items) {
-      if (item.mode === "unwrap") unwrapped(item);
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
+      if (item && item.mode === "unwrap") items[index] = unwrapped(item);
     }
   } else if (!unwrapAll) {
     for (const item of items) {
@@ -289,9 +468,13 @@ function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boo
     }
   }
 
+  const itemsByOwner = new Map<number, Item[]>();
   const changesByOwner = new Map<number, { from: number; to: number; insert: string }[]>();
   let anyChanges = false;
   for (const item of items) {
+    const bucket = itemsByOwner.get(item.owner);
+    if (bucket) bucket.push(item);
+    else itemsByOwner.set(item.owner, [item]);
     if (item.mode === "keep") continue;
     const list = changesByOwner.get(item.owner) ?? [];
     if (item.mode === "wrap") {
@@ -305,61 +488,66 @@ function prepare(state: EditorState, format: InlineFormat | null, unwrapAll: boo
         list.push({ from: item.segment.from, to: item.segment.from, insert: item.open });
         list.push({ from: item.closeAt, to: item.closeAt, insert: item.close });
       }
-    } else if (item.marks) {
-      for (const deletion of item.marks.opening) list.push({ ...deletion, insert: "" });
-      for (const deletion of item.marks.closing) list.push({ ...deletion, insert: "" });
     }
-    list.sort((a, b) => a.from - b.from || a.to - b.to);
+    for (const deletion of item.deletions) list.push({ ...deletion, insert: "" });
     changesByOwner.set(item.owner, list);
     anyChanges = true;
   }
+  for (const list of changesByOwner.values()) {
+    list.sort((a, b) => a.from - b.from || a.to - b.to);
+  }
 
-  return { items, changesByOwner, allCovered, anyChanges };
+  return { items, itemsByOwner, changesByOwner, allCovered, anyChanges };
+}
+
+function removedBefore(item: Item, pos: number): number {
+  let removed = 0;
+  for (const deletion of item.deletions) {
+    removed += Math.max(0, Math.min(deletion.to, pos) - deletion.from);
+  }
+  return removed;
 }
 
 function mapPosition(items: readonly Item[], pos: number): number {
   let shift = 0;
+  let mapped = pos;
   for (const item of items) {
     if (item.mode === "keep") continue;
     const { from, to } = item.segment;
-    if (pos < from) return pos + shift;
-    if (pos >= to) {
-      if (item.mode === "wrap") {
-        shift += item.open.length;
-      } else if (item.marks) {
-        for (const deletion of item.marks.opening) shift -= deletion.to - deletion.from;
-        for (const deletion of item.marks.closing) shift -= deletion.to - deletion.from;
-      }
+    if (item.empty && item.mode === "wrap" && !item.open) return from + shift;
+    if (mapped < from) break;
+    if (mapped >= to) {
+      // Only deletions that end before the position shift it. A closing
+      // marker at/after the content end sits behind a caret parked on `to`,
+      // so subtracting it here shortened selections that end on a word edge.
+      const removed = item.deletions.reduce(
+        (total, d) => total + (d.to <= mapped ? d.to - d.from : 0),
+        0,
+      );
+      shift += item.open.length - removed;
+      // `closeAt` may sit before `to` when the last content character is a
+      // marker and the close marker goes in front of it.
+      if (item.closeAt < to) shift += item.close.length;
       continue;
     }
-    if (item.mode === "wrap") return pos + shift + item.open.length;
-    const marks = item.marks;
-    if (!marks) return pos + shift;
-    if (pos <= marks.contentFrom) return marks.opening[0]?.from ?? from;
-    if (pos >= marks.contentTo) {
-      return (marks.opening[0]?.from ?? from) + marks.contentTo - marks.contentFrom + shift;
+    for (const deletion of item.deletions) {
+      if (mapped > deletion.from && mapped < deletion.to) {
+        mapped = deletion.from;
+        break;
+      }
     }
-    return (marks.opening[0]?.from ?? from) + (pos - marks.contentFrom) + shift;
+    return mapped + shift + item.open.length - removedBefore(item, mapped);
   }
-  return pos + shift;
+  return mapped + shift;
 }
 
 function buildSpec(state: EditorState, prepared: Prepared): TransactionSpec | null {
   if (!prepared.anyChanges) return null;
-  const ranges = state.selection.ranges;
-  let cursor = 0;
+  let owner = 0;
   return state.changeByRange((range) => {
-    let owner = cursor;
-    for (let index = cursor; index < ranges.length; index += 1) {
-      const candidate = ranges[index];
-      if (candidate && candidate.from === range.from && candidate.head === range.head) {
-        owner = index;
-        break;
-      }
-    }
-    cursor = owner + 1;
-    const items = prepared.items.filter((item) => item.owner === owner);
+    const items = prepared.itemsByOwner.get(owner) ?? [];
     const changes = prepared.changesByOwner.get(owner) ?? [];
+    owner += 1;
     const anchor = mapPosition(items, range.anchor);
     const head = mapPosition(items, range.head);
     return { changes, range: EditorSelection.range(anchor, head) };
@@ -405,7 +593,14 @@ export function applyInlineUnwrapAll(state: EditorState): TransactionSpec | null
           }
         } else {
           if (state.doc.sliceString(openTo, openTo + 1) === "\\") openTo += 1;
-          if (closeFrom > openTo && state.doc.sliceString(closeFrom - 1, closeFrom) === "\\") {
+          const edge = spec.marker.charAt(0);
+          if (
+            closeFrom - 2 >= openTo &&
+            state.doc.sliceString(closeFrom - 1, closeFrom) === edge &&
+            state.doc.sliceString(closeFrom - 2, closeFrom - 1) === "\\"
+          ) {
+            deletions.push({ from: closeFrom - 2, to: closeFrom - 1 });
+          } else if (state.doc.sliceString(closeFrom - 1, closeFrom) === "\\") {
             closeFrom -= 1;
           }
         }
@@ -454,10 +649,21 @@ export function applyInlineUnwrapAll(state: EditorState): TransactionSpec | null
 }
 
 function labelFor(doc: Text, from: number, to: number): string {
-  return doc
-    .sliceString(from, to)
-    .replace(/\r?\n/g, " ")
-    .replace(/\\[[\]]/g, (match) => match.charAt(1) ?? "");
+  const raw = doc.sliceString(from, to).replace(/\r?\n/g, " ");
+  let label = "";
+  for (let index = 0; index < raw.length; index += 1) {
+    const char = raw.charAt(index);
+    const next = raw.charAt(index + 1);
+    if (char === "\\" && (next === "[" || next === "]")) {
+      label += next;
+      index += 1;
+    } else if (char === "[" || char === "]") {
+      label += `\\${char}`;
+    } else {
+      label += char;
+    }
+  }
+  return label;
 }
 
 /**

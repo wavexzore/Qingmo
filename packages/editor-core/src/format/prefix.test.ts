@@ -42,6 +42,10 @@ describe("parseLinePrefix", () => {
   it("keeps tabs in indentation", () => {
     expect(parseLinePrefix("\t- item")).toMatchObject({ indent: "\t" });
   });
+
+  it("needs a list marker before a task box", () => {
+    expect(parseLinePrefix("[x] item").list).toBeNull();
+  });
 });
 
 describe("prefix rendering helpers", () => {
@@ -84,5 +88,32 @@ describe("detectSetext", () => {
   it("only accepts pure underline characters", () => {
     const state = doc("Title\n- - -\n");
     expect(detectSetext(state, 1, "Title", false)).toBeNull();
+  });
+
+  it("rejects an underline that left the list item or quote", () => {
+    expect(detectSetext(doc("- item\n---\n"), 1, "item", false)).toBeNull();
+    expect(detectSetext(doc("> quote\n---\n"), 1, "quote", false)).toBeNull();
+    expect(detectSetext(doc("T\n> ---\n"), 1, "T", false)).toBeNull();
+    expect(detectSetext(doc("- item\n- ---\n"), 1, "item", false)).toBeNull();
+  });
+
+  it("strips the underline prefix inside the same quote or list item", () => {
+    expect(detectSetext(doc("> T\n> ---\n"), 1, "T", false)).toMatchObject({
+      level: 2,
+      from: 4,
+    });
+    expect(detectSetext(doc("- item\n  ---\n"), 1, "item", false)).toMatchObject({ level: 2 });
+    expect(detectSetext(doc("1. i\n    ---\n"), 1, "i", false)).toMatchObject({ level: 2 });
+  });
+
+  it("allows up to three extra indent columns", () => {
+    expect(detectSetext(doc("T\n   ---\n"), 1, "T", false)).toMatchObject({ level: 2 });
+    expect(detectSetext(doc("T\n    ---\n"), 1, "T", false)).toBeNull();
+  });
+
+  it("does not treat an existing header mark as heading text", () => {
+    const state = doc("A\n---\n===\n");
+    expect(detectSetext(state, 1, "A", false)).toMatchObject({ level: 2 });
+    expect(detectSetext(state, 2, "---", false)).toBeNull();
   });
 });

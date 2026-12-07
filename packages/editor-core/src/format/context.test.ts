@@ -1,3 +1,4 @@
+import { EditorSelection, EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 
 import { createEditorState } from "../createEditor";
@@ -5,6 +6,18 @@ import { detectFormatContext, readFormatState } from "./context";
 
 function stateFor(doc: string, selection?: { anchor: number; head: number }) {
   return createEditorState({ doc, ...(selection ? { selection } : {}) });
+}
+
+function multiStateFor(doc: string, heads: readonly number[], mainIndex: number) {
+  return createEditorState({
+    doc,
+    extraExtensions: [EditorState.allowMultipleSelections.of(true)],
+  }).update({
+    selection: EditorSelection.create(
+      heads.map((head) => EditorSelection.cursor(head)),
+      mainIndex,
+    ),
+  }).state;
 }
 
 function region(doc: string, needle: string, assoc: -1 | 1 = -1) {
@@ -49,6 +62,14 @@ describe("detectFormatContext", () => {
   it("keeps table links in the table region", () => {
     const doc = "| a |\n| --- |\n| [x](https://e.test) |\n";
     expect(region(doc, "[x]")).toBe("table");
+  });
+
+  it("does not extend the table region to an adjacent paragraph", () => {
+    const before = "para\n| a | b |\n| --- | --- |\n| c | d |\n";
+    expect(region(before, "para")).toBe("prose");
+    expect(region(before, "| a")).toBe("table");
+    const after = "| a |\n| --- |\n| b |\n\nafter\n";
+    expect(region(after, "after")).toBe("prose");
   });
 
   it("recognizes frontmatter and math fences in live preview", () => {
@@ -126,9 +147,65 @@ describe("readFormatState", () => {
     expect(result.link?.href).toBe("https://e.test");
   });
 
+  it("prefers the link at the main selection over an earlier one", () => {
+    const doc = "[a](https://a.test) [b](https://b.test)";
+    const state = createEditorState({
+      doc,
+      extraExtensions: [EditorState.allowMultipleSelections.of(true)],
+    }).update({
+      selection: EditorSelection.create(
+        [EditorSelection.range(1, 1), EditorSelection.range(21, 21)],
+        1,
+      ),
+    }).state;
+    expect(readFormatState(state).link?.href).toBe("https://b.test");
+  });
+
+  it("excludes a trailing line that the selection only touches at its start", () => {
+    expect(readFormatState(stateFor("# a\nb", { anchor: 0, head: 4 })).heading).toBe(1);
+    expect(readFormatState(stateFor("# a\nb", { anchor: 0, head: 5 })).heading).toBe("mixed");
+  });
+
+  it("does not read the underline line as a second block state", () => {
+    expect(readFormatState(stateFor("T\n---\n", { anchor: 0, head: 6 })).heading).toBe(2);
+    expect(readFormatState(stateFor("- a\n  ---\n", { anchor: 0, head: 9 })).list).toBe("ul");
+  });
+
   it("flags code blocks", () => {
     const doc = "```\nx\n```\n";
     expect(readFormatState(stateFor(doc, { anchor: 5, head: 5 })).inCodeBlock).toBe(true);
     expect(readFormatState(stateFor("x\n", { anchor: 1, head: 1 })).inCodeBlock).toBe(false);
+  });
+
+  it("reuses the per-range region without changing code-block or link results", () => {
+    const doc = "```\nalpha\n```\n\n[link](https://e.test) tail\n";
+    const code = doc.indexOf("alpha");
+    const codeEnd = code + 2;
+    const link = doc.indexOf("link");
+    const tail = doc.indexOf("tail");
+    const cases: { heads: number[]; mainIndex: number }[] = [
+      { heads: [code, codeEnd], mainIndex: 0 },
+      { heads: [code, tail], mainIndex: 1 },
+      { heads: [link, code], mainIndex: 1 },
+      { heads: [code, link], mainIndex: 1 },
+      { heads: [link, code, tail], mainIndex: 2 },
+    ];
+
+    for (const { heads, mainIndex } of cases) {
+      const state = multiStateFor(doc, heads, mainIndex);
+      const contexts = state.selection.ranges.map((range) =>
+        detectFormatContext(state, Math.max(0, Math.min(range.head, state.doc.length)), -1),
+      );
+      const expectedLink =
+        contexts[mainIndex]?.link ?? contexts.find((context) => context.link)?.link ?? null;
+      const result = readFormatState(state);
+      expect(result.inCodeBlock).toBe(contexts.every((context) => context.region === "codeBlock"));
+      expect(result.link).toEqual(expectedLink);
+    }
+
+    expect(readFormatState(multiStateFor(doc, [code, codeEnd], 0)).inCodeBlock).toBe(true);
+    const mixed = readFormatState(multiStateFor(doc, [link, code], 1));
+    expect(mixed.inCodeBlock).toBe(false);
+    expect(mixed.link?.href).toBe("https://e.test");
   });
 });

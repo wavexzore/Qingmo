@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -8,6 +9,7 @@ import {
 
 import { detectFormatContext, isOpenableHref, type FormatContext } from "@qingmo/editor-core";
 import { EditorView } from "@codemirror/view";
+import type { MenuCloseReason } from "@qingmo/ui";
 
 import { isMacLike } from "../commands/keybindings";
 import { clearContextMenuHandle, setContextMenuHandle } from "./contextMenuHandle";
@@ -95,10 +97,18 @@ export function EditorContextSurface({
   const gestureRef = useRef<Gesture>(null);
   const toolbar = useSelectionToolbar(session, open !== null);
 
-  const close = (): void => {
-    openRef.current = null;
-    setOpen(null);
-  };
+  const close = useCallback(
+    (reason: MenuCloseReason = "outside"): void => {
+      if (!openRef.current) return;
+      openRef.current = null;
+      setOpen(null);
+      // Menu normally owns the focus hand-back; when the parent closes it
+      // (document change, session swap) the menu never sees close(), so the
+      // caret would be stranded on <body>.
+      if (reason !== "outside") session.attachedView?.focus();
+    },
+    [session],
+  );
 
   const openAt = (
     x: number,
@@ -144,6 +154,24 @@ export function EditorContextSurface({
     return () => clearContextMenuHandle(openAtCaret);
   });
 
+  // A fresh session (⌘O, session swap) invalidates anchor, context and the
+  // checked snapshot; the surface is not remounted, so drop the menu here.
+  useEffect(() => {
+    close();
+  }, [close, session]);
+
+  // Watcher reloads swap the whole EditorState through `view.setState`, which
+  // bypasses the update listener and therefore `onDocChanged`. Compare the
+  // captured state instead of relying on the doc-change event.
+  useEffect(
+    () =>
+      session.subscribe(() => {
+        const current = session.attachedView?.state;
+        if (openRef.current && current && openRef.current.state !== current) close("scroll");
+      }),
+    [close, session],
+  );
+
   const onMouseDownCapture = (event: ReactMouseEvent<HTMLDivElement>): void => {
     if (event.button === 2 && event.shiftKey) {
       gestureRef.current = null;
@@ -164,6 +192,9 @@ export function EditorContextSurface({
     if (!view) return;
     const resolved = resolveContextAt(view, event.clientX, event.clientY);
     if (!resolved) {
+      // Native region (fence, table, math): an open menu has to go, otherwise
+      // the user sees both it and the native menu.
+      if (openRef.current) close("outside");
       gestureRef.current = null;
       return;
     }

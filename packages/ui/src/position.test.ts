@@ -37,6 +37,19 @@ describe("placeMenu", () => {
     ).toMatchObject({ left: 772, top: 512 });
   });
 
+  it("keeps an unmeasured zero-size panel on screen", () => {
+    expect(
+      placeMenu({ left: 0, top: 0, right: 0, bottom: 0 }, { width: 0, height: 0 }, viewport),
+    ).toMatchObject({ left: 8, top: 8 });
+    expect(
+      placeMenu(
+        { left: 999, top: 699, right: 999, bottom: 699 },
+        { width: 0, height: 0 },
+        viewport,
+      ),
+    ).toMatchObject({ left: 992, top: 692 });
+  });
+
   it("falls back to the margin for oversized panels", () => {
     expect(
       placeMenu(

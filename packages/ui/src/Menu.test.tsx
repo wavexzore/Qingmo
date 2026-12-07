@@ -16,7 +16,10 @@ function setup(overrides: Partial<Parameters<typeof Menu>[0]> = {}) {
       type: "submenu",
       id: "paragraph",
       label: "段落",
-      items: [{ id: "h1", label: "标题 1", kind: "radio", checked: true, onSelect: vi.fn() }],
+      items: [
+        { id: "h1", label: "标题 1", kind: "radio", checked: true, onSelect: vi.fn() },
+        { id: "h2", label: "标题 2", kind: "radio", checked: false, onSelect: vi.fn() },
+      ],
     },
   ];
   const view = render(
@@ -91,21 +94,53 @@ describe("Menu", () => {
     expect(second.restoreFocus).toHaveBeenCalled();
   });
 
-  it("opens the submenu with ArrowRight and keeps it open while hovering a child", async () => {
-    setup();
+  it("opens the submenu with ArrowRight, focuses into it and activates by keyboard", async () => {
+    const { onClose } = setup();
     const parent = screen.getByRole("menuitem", { name: /段落/ });
     parent.focus();
     fireEvent.keyDown(parent, { key: "ArrowRight" });
-    const submenu = await screen.findByRole("menu", { name: "段落" });
+    await screen.findByRole("menu", { name: "段落" });
+
     const child = screen.getByRole("menuitemradio", { name: /标题 1/ });
+    await waitFor(() => expect(child).toHaveFocus());
+
+    fireEvent.keyDown(child, { key: "ArrowDown" });
+    const next = screen.getByRole("menuitemradio", { name: /标题 2/ });
+    expect(next).toHaveFocus();
+
+    fireEvent.keyDown(next, { key: "Enter" });
+    expect(onClose).toHaveBeenCalledWith("select");
+  });
+
+  it("keeps the submenu open while the pointer rests on a child", async () => {
+    setup();
+    const parent = screen.getByRole("menuitem", { name: /段落/ });
+    fireEvent.pointerEnter(parent);
+    const child = await screen.findByRole("menuitemradio", { name: /标题 1/ });
 
     fireEvent.pointerEnter(child);
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await new Promise((resolve) => setTimeout(resolve, 250));
     expect(screen.getByRole("menu", { name: "段落" })).toBeInTheDocument();
-    expect(submenu).toBeInTheDocument();
+  });
 
-    fireEvent.click(child);
-    expect(child.querySelector("span")?.textContent).toBe("✓");
+  it("keeps the roving focus when the parent re-renders with fresh item objects", async () => {
+    const { rerender, items, onClose, restoreFocus } = setup();
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: /复制/ })).toHaveFocus());
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "ArrowDown" });
+    const bold = screen.getByRole("menuitemcheckbox");
+    await waitFor(() => expect(bold).toHaveFocus());
+
+    rerender(
+      <Menu
+        anchor={{ x: 40, y: 40 }}
+        label="格式"
+        items={[...items]}
+        onClose={onClose}
+        restoreFocus={restoreFocus}
+      />,
+    );
+
+    expect(bold).toHaveFocus();
   });
 
   it("closes only the submenu on its Escape and returns focus to the parent", async () => {
@@ -122,11 +157,78 @@ describe("Menu", () => {
     expect(parent).toHaveFocus();
   });
 
+  it("moves focus with typeahead", async () => {
+    setup();
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "加" });
+    expect(screen.getByRole("menuitemcheckbox")).toHaveFocus();
+  });
+
+  it("resets the typeahead buffer after 500ms", async () => {
+    setup();
+    const first = screen.getByRole("menuitemcheckbox");
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "加" });
+    expect(first).toHaveFocus();
+
+    await new Promise((resolve) => setTimeout(resolve, 550));
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "段" });
+    expect(screen.getByRole("menuitem", { name: /段落/ })).toHaveFocus();
+  });
+
+  it("closes on window blur without restoring focus", async () => {
+    const { onClose, restoreFocus } = setup();
+    fireEvent.blur(window);
+    expect(onClose).toHaveBeenCalledWith("outside");
+    expect(restoreFocus).not.toHaveBeenCalled();
+  });
+
+  it("closes on resize and restores focus", async () => {
+    const { onClose, restoreFocus } = setup();
+    fireEvent.resize(window);
+    expect(onClose).toHaveBeenCalledWith("resize");
+    expect(restoreFocus).toHaveBeenCalled();
+  });
+
+  it("closes when the page scrolls outside the menu but not inside it", async () => {
+    const { onClose } = setup();
+    fireEvent.scroll(document.body);
+    expect(onClose).toHaveBeenCalledWith("scroll");
+
+    onClose.mockClear();
+    fireEvent.scroll(screen.getByRole("menu", { name: "格式" }));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("closes on outside pointerdown without restoring focus", async () => {
     const { onClose, restoreFocus } = setup();
     fireEvent.pointerDown(document.body);
     expect(onClose).toHaveBeenCalledWith("outside");
     expect(restoreFocus).not.toHaveBeenCalled();
+  });
+
+  it("does not open a disabled submenu from click or ArrowRight", async () => {
+    setup({
+      items: [
+        {
+          type: "submenu",
+          id: "dead",
+          label: "段落",
+          disabled: true,
+          items: [{ id: "h1", label: "标题 1", onSelect: vi.fn() }],
+        },
+      ],
+    });
+    const parent = screen.getByRole("menuitem", { name: /段落/ });
+    expect(parent).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(parent);
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "ArrowRight" });
+    expect(screen.queryByRole("menuitem", { name: /标题 1/ })).toBeNull();
+  });
+
+  it("restores focus when the parent unmounts the menu without close", async () => {
+    const { restoreFocus, unmount } = setup();
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: /复制/ })).toHaveFocus());
+    unmount();
+    expect(restoreFocus).toHaveBeenCalled();
   });
 
   it("reports async failures through onError", async () => {

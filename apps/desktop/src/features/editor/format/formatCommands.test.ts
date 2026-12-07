@@ -1,4 +1,7 @@
+import { StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+
+import { editorOpenExternal } from "@qingmo/editor-core";
 import { describe, expect, it, vi } from "vitest";
 
 import { FakeIpc } from "../../../lib/ipc/fake";
@@ -13,6 +16,7 @@ const RESERVED = [
   "Shift+Mod+k",
   "Shift+Mod+\\",
   "Mod+/",
+  "Mod+\\",
   "Mod+[",
   "Mod+]",
   "Mod+Enter",
@@ -115,6 +119,124 @@ describe("format command table", () => {
     }
   });
 
+  it("routes every command to the matching algorithm", async () => {
+    const cases: Array<[string, string, string, string]> = [
+      ["format.bold", "word", "**word**", "0-4"],
+      ["format.italic", "word", "*word*", "0-4"],
+      ["format.strike", "word", "~~word~~", "0-4"],
+      ["format.highlight", "word", "==word==", "0-4"],
+      ["format.inlineCode", "word", "`word`", "0-4"],
+      ["format.clear", "> ## **bold**", "bold", "0-13"],
+      ["format.paragraph", "## title", "title", "0-8"],
+      ["format.heading1", "title", "# title", "0-5"],
+      ["format.heading2", "title", "## title", "0-5"],
+      ["format.heading3", "title", "### title", "0-5"],
+      ["format.heading4", "title", "#### title", "0-5"],
+      ["format.heading5", "title", "##### title", "0-5"],
+      ["format.heading6", "title", "###### title", "0-5"],
+      ["format.quote", "item", "> item", "0-4"],
+      ["format.codeBlock", "code", "```\ncode\n```", "0-4"],
+      ["format.bulletList", "item", "- item", "0-4"],
+      ["format.orderedList", "item", "1. item", "0-4"],
+      ["format.taskList", "item", "- [ ] item", "0-4"],
+      ["format.noList", "- item", "item", "0-6"],
+      ["format.link", "word", "[word](url)", "0-4"],
+    ];
+    for (const [id, doc, expected, range] of cases) {
+      const context = build();
+      try {
+        const [from, to] = range.split("-").map(Number) as [number, number];
+        context.view.dispatch({
+          changes: { from: 0, to: context.view.state.doc.length, insert: doc },
+          selection: { anchor: from, head: to },
+        });
+        const command = context.commands.find((candidate) => candidate.id === id);
+        expect(command, id).toBeDefined();
+        await command?.run();
+        expect(context.session.editorState.doc.toString(), id).toBe(expected);
+      } finally {
+        context.cleanup();
+      }
+    }
+  });
+
+  it("opens and copies the link under the caret", async () => {
+    const context = build();
+    try {
+      const doc = "[doc](https://e2e.test)";
+      context.view.dispatch({
+        changes: { from: 0, to: context.view.state.doc.length, insert: doc },
+        selection: { anchor: 2 },
+      });
+      const opened: string[] = [];
+      context.view.dispatch({
+        effects: StateEffect.appendConfig.of(
+          editorOpenExternal.of({ open: (href: string) => opened.push(href) }),
+        ),
+      });
+      await context.commands.find((command) => command.id === "editor.openLink")?.run();
+      expect(opened).toEqual(["https://e2e.test"]);
+
+      await context.commands.find((command) => command.id === "editor.copyLink")?.run();
+      expect(context.ipc.clipboardWrites).toEqual(["https://e2e.test"]);
+    } finally {
+      context.cleanup();
+    }
+  });
+
+  it("keeps the document when the clipboard write fails, and warns on empty paste", async () => {
+    const context = build();
+    try {
+      context.view.dispatch({ selection: { anchor: 0, head: 5 } });
+      const before = context.session.editorState.doc.toString();
+      context.ipc.failNext("clipboard.writeText");
+      await context.commands.find((command) => command.id === "clipboard.cut")?.run();
+      expect(context.session.editorState.doc.toString()).toBe(before);
+      expect(context.pushToast).toHaveBeenCalledWith("editor:contextMenu.clipboardError");
+
+      context.pushToast.mockClear();
+      context.ipc.setClipboard("");
+      await context.commands.find((command) => command.id === "clipboard.paste")?.run();
+      expect(context.session.editorState.doc.toString()).toBe(before);
+      expect(context.pushToast).toHaveBeenCalledWith("editor:contextMenu.clipboardEmpty");
+    } finally {
+      context.cleanup();
+    }
+  });
+
+  it("keeps inline commands out of fenced code but lets codeBlock remove the fence", () => {
+    const context = build();
+    try {
+      const doc = "```\ncode\n```\n";
+      context.view.dispatch({
+        changes: { from: 0, to: context.view.state.doc.length, insert: doc },
+        selection: { anchor: 8 },
+      });
+      const byId = new Map(context.commands.map((command) => [command.id, command]));
+      expect(byId.get("format.bold")?.when?.()).toBe(false);
+      expect(byId.get("format.clear")?.when?.()).toBe(false);
+      expect(byId.get("format.heading2")?.when?.()).toBe(false);
+      expect(byId.get("format.codeBlock")?.when?.()).toBe(true);
+    } finally {
+      context.cleanup();
+    }
+  });
+
+  it("pastes into the selection that exists when the clipboard resolves", async () => {
+    const context = build();
+    try {
+      context.view.dispatch({ selection: { anchor: 0 } });
+      vi.spyOn(context.ipc, "clipboardReadText").mockImplementation(async () => {
+        context.view.dispatch({ changes: { from: 0, insert: "X" }, selection: { anchor: 0 } });
+        return "P";
+      });
+      await context.commands.find((command) => command.id === "clipboard.paste")?.run();
+      expect(context.session.editorState.doc.toString()).toBe("PXhello\n");
+    } finally {
+      context.cleanup();
+    }
+  });
+
   it("gates writes on read-only while leaving copy and select-all available", () => {
     const context = build(true);
     try {
@@ -123,6 +245,13 @@ describe("format command table", () => {
       expect(byId.get("clipboard.paste")?.when?.()).toBe(false);
       expect(byId.get("clipboard.copy")?.when?.()).toBe(true);
       expect(byId.get("clipboard.selectAll")?.when?.()).toBe(true);
+      // Opening the menu is read-only safe.
+      expect(byId.get("editor.contextMenu")?.when?.()).toBe(true);
+      const readOnlySafe = new Set(["clipboard.copy", "clipboard.selectAll", "editor.contextMenu"]);
+      for (const command of context.commands) {
+        if (readOnlySafe.has(command.id)) continue;
+        expect(command.when?.() ?? true, command.id).toBe(false);
+      }
     } finally {
       context.cleanup();
     }

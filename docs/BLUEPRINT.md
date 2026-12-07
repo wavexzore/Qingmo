@@ -50,14 +50,14 @@ Qingmo 是一个**本地优先、源码为真、支持沙箱化插件**的 Markd
 |---|---|---|---|
 | 编辑内核与单文件闭环（§5、§7.3） | 已交付 | CM6 单一真源；打开/新建/保存/另存为/重载；原子写；BLAKE3 冲突检测；800ms 自动保存；关闭守卫；统一 16 MiB 打开/写入/索引/watcher 边界；UTF-8 / UTF-16（带 BOM）；LF/CRLF 保真；MDX/混合 EOL 只读；多窗口 token；图片粘贴/拖入落盘；崩溃草稿；视图状态恢复；版本历史恢复；持久 DocumentId；句柄身份复核；外部文件/目录 rename 配对 | 无分块/流式读写；跨重启全盘身份扫描（NEXT-003）；`openat2`/Windows 句柄级 root jail（NEXT-001） |
 | Live Preview（§5.3–5.5） | 已交付（超出蓝图 v1） | 视口装饰；CommonMark/GFM；KaTeX；Mermaid；脚注；定义列表；`<details>`；Alerts；Emoji；Wiki Link；标题锚点；Front Matter/属性块；表格原位编辑；代码块内嵌编辑；本地图片；外链点击；大纲；Minimap；分级降级 | 独立 Preview/Split 面板；Preview Worker；Shiki；拼写检查 |
-| React 外壳（§8） | 部分交付 | Hash Router；命令面板；原生菜单；状态栏；主题；设置窗口（语言 + 字号/字体）；About；日志；更新提示；恢复横幅/对话框；多窗口；运行时 i18n；工作区布局；虚拟文件树；搜索面板；历史/回收站对话框；单实例与文件关联打开 | 欢迎页；路由化工作区与深链接；文档标签页；标签/反链面板；用户快捷键覆盖；完整设置页；托盘 |
+| React 外壳（§8） | 部分交付 | Hash Router；命令面板；原生菜单；状态栏；主题；设置窗口（语言 + 字号/字体）；About；日志；更新提示；恢复横幅/对话框；多窗口；运行时 i18n；编辑器右键格式菜单与选区悬浮栏；工作区布局；虚拟文件树；搜索面板；历史/回收站对话框；单实例与文件关联打开 | 欢迎页；路由化工作区与深链接；文档标签页；标签/反链面板；用户快捷键覆盖；完整设置页；托盘 |
 | 工作区与数据（§7.1–7.2、7.4–7.5） | 已交付（P2 核心） | 工作区根与懒加载文件树；工作区 watcher；SQLite/FTS5 双表索引；全局搜索；版本历史（50 版/30 天）；应用回收站（200 项/30 天）；会话/打开意图恢复（不含窗口几何）；统一 GC；路径锁；持久文档身份与 history/view ID 桶；identity 回滚工具 | `.qingmo/workspace.json`；标签/反链；跨工作区搜索；文档标签页 |
 | 文件监听（§7.4） | 已交付 | 已打开文档 750ms 轮询 + BLAKE3；工作区级 `notify` 200ms 去抖；`app://workspace-changed`；`app://document-relocated`；文件/目录 rename 配对；索引 upsert/remove/rename fan-out | 事件仍以空载荷刷新为主，无 added/modified/removed 明细 |
 | 插件系统（§6） | 未开始 | 无 `plugin-sdk` / `plugin-host` / Broker / 市场；Mermaid、Math 是内置能力，不是插件 | 全部 |
 | 安全边界（§9.3） | 已交付（应用边界） | 路径 token；工作区路径 jail（段校验、符号链接/越界拒绝）；verified open/save/reload（句柄身份 + 父目录身份 + expected target）；trash trusted roots；Rust 原生 dialog；最小 capability；严格 CSP；`withGlobalTauri:false`；外链 scheme 白名单；asset scope 按文档目录授权；SQLite 仅 Rust 访问 | 插件能力代理；网络代理；完整 `openat2` 级句柄 root jail（NEXT-001）；Windows/Linux 运行时验证 |
 | 更新与发布（§9.4、§12） | 部分交付 | macOS universal 签名/公证/stapling；minisign 更新产物；`requireSignedVersion`；Rust `UpdateManager`；安装前保存门闩；Windows NSIS 交叉编译 + 更新产物；单实例；本地发布脚本 | `qingmo://` 深链接；托盘；Windows Authenticode；Linux 打包；beta/灰度；自动回滚 |
 | 性能与基准（§10–11） | 部分交付 | `bench/` 固定 fixtures；Node/jsdom + Rust 原子写基准；真实 Tauri 手动 AX/RSS 记录；Minimap/Outline 性能用例；10k/100k 搜索基准；真实 Tauri E2E | CI 性能门禁；真实键盘端到端 p95；1 MiB 打开 <100ms 未达标 |
-| 测试与 CI（§11） | 已交付（自动化） | Vitest 100 文件 / 882 用例；Playwright 24 spec / 160 passed + 4 skipped；Rust 430 项（lib 192 + 集成/示例）；真实 Tauri WDIO 7 项；`ci:web` / `ci:rust` / `ci:generated` / `ci:negative` / `ci:tauri` / E2E；提交后 `pnpm ci:local` 全绿（含 `ci:generated`）；四 job CI（Windows 定向测试、Linux `--all-targets`） | axe 可访问性审计；模糊测试；插件契约测试；VoiceOver 14 项手测（B-003）；Windows/Linux 真实 E2E；Windows/Linux CI run URL 待外部环境（B-002） |
+| 测试与 CI（§11） | 已交付（自动化） | Vitest 112 文件 / 1083 用例；Playwright 26 spec / 171 passed + 4 skipped；Rust 430 项（lib 192 + 集成/示例）；真实 Tauri WDIO 7 项；`ci:web` / `ci:rust` / `ci:generated` / `ci:negative` / `ci:tauri` / E2E；提交后 `pnpm ci:local` 全绿（含 `ci:generated`）；四 job CI（Windows 定向测试、Linux `--all-targets`） | axe 可访问性审计；模糊测试；插件契约测试；VoiceOver 14 项手测（B-003）；Windows/Linux 真实 E2E；Windows/Linux CI run URL 待外部环境（B-002） |
 | 平台（§12） | 部分交付 | macOS 完整发布/更新链路；2026-11-10 universal DMG 已签名、公证并校验；Windows 编译 + NSIS 安装包 + 更新产物；Linux 仅编译/Web 契约 | Windows 运行时手测；Linux 桌面打包与验证；VoiceOver 手测（B-003） |
 
 **与蓝图的关键偏差**
@@ -582,11 +582,11 @@ Markdown → markdown-it (+ plugins) → HTML → sanitize-html → postMessage 
 
 **实施现状（v0.1.6）：** 已按 UTF-16 单元分级落地；Rust 的字节上限统一为 16 MiB（打开/写入/索引/watcher 共用 `MAX_DOCUMENT_BYTES`），与预览分档相互独立。
 
-full 档上限自 v0.1.6 起为 400,000：逐端点生成的接口文档（240 KB / 约 250 张表，211,761 单元）原先只超出旧上限 6%，全部表格退回源码；实测该体量下块的 StateField 每次按键约 13 ms，仍在单帧内。
+full 档上限自 v0.1.6 起为 400,000：逐端点生成的接口文档（240 KB / 约 250 张表，211,761 单元）原先只超出旧上限 6%，全部表格退回源码；实测同形状文档每次按键约 37 ms（240 KB）/ 40 ms（399 KB），超过一帧；401 KB 起回落到约 8 ms。
 
 | 文档规模（UTF-16 单元） | 策略 |
 |---|---|
-| ≤ 400,000 | **full**：行内 + 块级 Widget、完整 Live Preview、大纲（大纲另有 200,000 上限） |
+| ≤ 400,000 | **full**：行内 + 块级 Widget、完整 Live Preview、大纲（同一上限） |
 | 400,001 – 2,000,000 | **partial**：仅行内装饰；代码块、表格、图片、Mermaid 等块级组件回退源码；Minimap 仍可用（≤100k 行 / ≤2M 单元） |
 | > 2,000,000 | **source**：关闭 Live Preview；源码 + 语法高亮；状态栏提示 |
 | 文件字节 > 16 MiB | Rust 拒绝**打开**；保存上限同为 16 MiB；不是预览分档 |
@@ -596,7 +596,7 @@ full 档上限自 v0.1.6 起为 400,000：逐端点生成的接口文档（240 K
 - 常量：`PREVIEW_FULL_MAX_UNITS=400_000`、`PREVIEW_PARTIAL_MAX_UNITS=2_000_000`、`SYNTAX_TREE_BUDGET_MS=8`。
 - `syntaxTree` 只在需要时 `ensureSyntaxTree`；超过阈值不请求全量。
 - 当前没有独立预览面板；因此“预览默认关闭”只对 Live Preview 生效。
-- 大纲在 200k 单元内扫描；Minimap 限制 100k 行。
+- 大纲与预览同在 400k 单元内扫描；Minimap 限制 100k 行。
 - 保存当前是整篇文本原子写，未做分块/流式；打开/写入上限同为 16 MiB。
 - 10 MiB + 1 字符保存后可以重新打开；精确 16 MiB 可打开，16 MiB + 1 字符明确拒绝并返回 `FILE_TOO_LARGE`。
 - 真实 Tauri 基准（release，16 MiB）：open 615.0ms、save 205.2ms、RSS 352.5MB（3 次中位数）；debug build 的 open 上界为 1954.9ms、RSS 403.9MB。
@@ -1170,7 +1170,7 @@ export const PluginManifest = z.object({
 
 ### 8.7 命令面板与快捷键
 
-**实施现状（v0.1.4）：** `CommandRegistry`、命令面板、快捷键冲突告警已交付；命令覆盖新建/打开/打开文件夹/保存/切换 Live Preview/大纲/工作区侧栏/搜索/历史/回收站/主题/日志/检查更新等。未实现用户快捷键覆盖层、插件命令来源标记、文档标签页命令与最近使用列表。
+**实施现状（v0.1.6）：** `CommandRegistry`、命令面板、快捷键冲突告警已交付；除文件/视图命令外，新增 27 条编辑器格式命令（行内、段落、列表、链接、剪贴板、打开/复制链接）与 `extraKeybindings`，命令面板与快捷键共用同一 `when` 谓词。工作区侧栏切换让位为 `Mod+\`，`Mod+B` 归加粗。未实现用户快捷键覆盖层、插件命令来源标记、文档标签页命令与最近使用列表。
 
 - 统一 `CommandRegistry`：`id`、`title`、`category`、`keybinding`、`when`、`run`。
 - 第一方命令与插件命令同表；插件命令带来源标记。

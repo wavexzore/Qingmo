@@ -2,7 +2,6 @@ import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  detectFormatContext,
   isOpenableHref,
   readFormatState,
   type FormatContext,
@@ -87,7 +86,6 @@ export function EditorContextMenu({
 
   const view = session.attachedView;
   const formatState = useMemo(() => (view ? readFormatState(state) : null), [state, view]);
-  const readOnly = session.getSnapshot().readOnly || state.readOnly;
 
   const entries = useMemo<MenuEntry[]>(() => {
     if (!formatState) return [];
@@ -115,11 +113,14 @@ export function EditorContextMenu({
       const openable =
         command.id !== "editor.openLink" ||
         (context.link !== null && isOpenableHref(context.link.href));
+      // Availability is owned by the command predicate (read-only safety,
+      // region gate); the menu only adds projection conditions. Re-deriving
+      // read-only here drifted from `when` and disabled read-only-safe link
+      // actions.
+      const available = command.when ? command.when() : true;
       const enabled =
         view !== null &&
-        (readOnly
-          ? command.id === "clipboard.copy" || command.id === "clipboard.selectAll"
-          : true) &&
+        available &&
         (!inline || formatState.inlineAvailable) &&
         (!linkCommand || formatState.link !== null) &&
         openable;
@@ -175,18 +176,22 @@ export function EditorContextMenu({
         continue;
       }
       if (section === "paragraph" || section === "list") {
+        const submenuItems = sectionCommands.map(toEntry);
         result.push({
           type: "submenu",
           id: `submenu-${section}`,
           label: t(`commands:format.${section === "paragraph" ? "paragraphMenu" : "listMenu"}`),
-          items: sectionCommands.map(toEntry),
+          // A read-only document disables every child; a parent that still
+          // opens would only show a wall of grey.
+          disabled: submenuItems.every((item) => item.disabled),
+          items: submenuItems,
         });
         continue;
       }
       for (const command of sectionCommands) result.push(toEntry(command));
     }
     return result;
-  }, [context, formatState, macLike, onClose, readOnly, t, toast, view]);
+  }, [context, formatState, macLike, onClose, t, toast, view]);
 
   if (!view) return null;
 
@@ -200,9 +205,4 @@ export function EditorContextMenu({
       onError={(error: AppError) => toast.push(t(`errors:${error.code}`))}
     />
   );
-}
-
-/** Exposed for tests that need the same projection as the live menu. */
-export function regionStateFor(state: EditorSession["editorState"]): FormatContext {
-  return detectFormatContext(state, state.selection.main.head, 1);
 }

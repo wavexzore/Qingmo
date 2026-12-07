@@ -64,9 +64,12 @@ export function useSelectionToolbar(session: EditorSession, menuOpen: boolean) {
     clearTimer();
     timer.current = setTimeout(() => {
       timer.current = null;
+      // The toolbar is hidden while the context menu is open; re-running it
+      // would refocus the editor and steal the menu's roving focus.
+      if (menuOpen) return;
       const view = session.attachedView;
       if (!view) return;
-      if (view.composing || view.state.selection.main.empty) return;
+      if (view.composing || view.state.selection.ranges.every((range) => range.empty)) return;
       // Read-only contenteditable=false does not take focus from a click; pull
       // it in so the toolbar keyboard contract still works.
       if (!view.hasFocus) {
@@ -85,7 +88,7 @@ export function useSelectionToolbar(session: EditorSession, menuOpen: boolean) {
       if (!rect) return;
       setData({ rect, context, state: view.state });
     }, SHOW_DELAY_MS);
-  }, [clearTimer, session]);
+  }, [clearTimer, menuOpen, session]);
 
   useEffect(() => {
     if (menuOpen) close();
@@ -104,6 +107,7 @@ export function useSelectionToolbar(session: EditorSession, menuOpen: boolean) {
       schedule();
     };
     const onKeyUp = (event: KeyboardEvent): void => {
+      if (event.isComposing) return;
       if (event.key.startsWith("Arrow") || event.shiftKey || event.key === "a") schedule();
     };
     const onScroll = (): void => close();
@@ -128,7 +132,7 @@ export function useSelectionToolbar(session: EditorSession, menuOpen: boolean) {
     () =>
       session.subscribe(() => {
         const view = session.attachedView;
-        if (!view || view.state.selection.main.empty) close();
+        if (!view || view.state.selection.ranges.every((range) => range.empty)) close();
       }),
     [close, session],
   );

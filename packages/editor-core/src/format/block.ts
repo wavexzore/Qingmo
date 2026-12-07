@@ -90,12 +90,11 @@ function selectedLines(state: EditorState): SelectedLine[] {
 function rewritePrefixes(
   state: EditorState,
   lines: readonly SelectedLine[],
-  next: (line: SelectedLine, index: number) => LinePrefix | null,
+  next: (line: SelectedLine, index: number) => LinePrefix,
 ): Change[] {
   const changes: Change[] = [];
   lines.forEach((line, index) => {
     const prefix = next(line, index);
-    if (!prefix) return;
     const source = state.doc.line(line.number);
     const text = renderLinePrefix(prefix);
     if (text !== source.text.slice(0, line.prefix.end)) {
@@ -105,20 +104,18 @@ function rewritePrefixes(
   return changes;
 }
 
-function withoutSetext(
-  state: EditorState,
-  lines: readonly SelectedLine[],
-  skip: ReadonlySet<number>,
-): Change[] {
-  void skip;
-  const seen = new Set<number>();
-  const changes: Change[] = [];
+/**
+ * Collects every Setext underline line number below a selected heading. A line
+ * can be both a heading text and the underline of the previous heading, so
+ * already claimed underlines are skipped.
+ */
+function setextUnderlines(lines: readonly SelectedLine[]): Set<number> {
+  const underlines = new Set<number>();
   for (const line of lines) {
-    if (!line.setext || seen.has(line.number + 1)) continue;
-    seen.add(line.number + 1);
-    changes.push(deleteLine(state.doc, line.number + 1));
+    if (underlines.has(line.number) || !line.setext) continue;
+    underlines.add(line.number + 1);
   }
-  return changes;
+  return underlines;
 }
 
 function mappedSelection(
@@ -205,85 +202,81 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
     return fenceRemoval(state, lines) ?? fenceAddition(state, lines);
   }
 
-  const skip = new Set<number>();
-  for (const line of lines) {
-    if (line.setext) skip.add(line.number + 1);
-  }
+  // An underline disappears entirely, so it must not also receive a prefix
+  // rewrite: both changes would start at the same position and ChangeSet keeps
+  // only one of them. The deletion subsumes the rewrite.
+  const deleted = setextUnderlines(lines);
+  const editable = lines.filter((line) => !deleted.has(line.number));
   const headingLevel = HEADING_LEVELS[action];
   const changes: Change[] = [];
 
   if (action === "paragraph" || action === "clear") {
     changes.push(
-      ...rewritePrefixes(
-        state,
-        lines.filter((line) => !skip.has(line.number)),
-        (line) => {
-          const base =
-            action === "clear"
-              ? { ...withoutList(withoutHeading(line.prefix)), quote: "" }
-              : line.prefix;
-          return withoutList(withoutHeading(base));
-        },
-      ),
+      ...rewritePrefixes(state, editable, (line) => {
+        const base =
+          action === "clear"
+            ? { ...withoutList(withoutHeading(line.prefix)), quote: "" }
+            : line.prefix;
+        return withoutList(withoutHeading(base));
+      }),
     );
-    changes.push(...withoutSetext(state, lines, skip));
   } else if (headingLevel) {
+    // Blank lines never carry a heading; they must not make an otherwise
+    // uniform selection look mixed.
+    const headingLines = editable.filter((line) => line.content.trim() !== "");
+    const allSame =
+      headingLines.length > 0 &&
+      headingLines.every(
+        (line) => line.prefix.heading?.level === headingLevel || line.setext === headingLevel,
+      );
     changes.push(
-      ...rewritePrefixes(
-        state,
-        lines.filter((line) => !skip.has(line.number)),
-        (line) => {
-          const same = line.prefix.heading?.level === headingLevel || line.setext === headingLevel;
-          return same ? withoutHeading(line.prefix) : withHeading(line.prefix, headingLevel);
-        },
-      ),
+      ...rewritePrefixes(state, editable, (line) => {
+        const base = line.setext ? withoutHeading(line.prefix) : line.prefix;
+        return allSame ? withoutHeading(base) : withHeading(base, headingLevel);
+      }),
     );
-    changes.push(...withoutSetext(state, lines, skip));
   } else if (action === "quote") {
-    const all = lines.every((line) => line.prefix.quote.length > 0);
+    const allQuoted = editable.every((line) => line.prefix.quote.length > 0);
     changes.push(
-      ...rewritePrefixes(state, lines, (line) => {
+      ...rewritePrefixes(state, editable, (line) => {
         const base = line.setext
           ? withHeading(withoutHeading(line.prefix), line.setext)
           : line.prefix;
-        return all ? withoutQuote(base) : { ...base, quote: `> ${base.quote}` };
+        if (allQuoted) return withoutQuote(base);
+        return line.prefix.quote.length > 0 ? base : { ...base, quote: `> ${base.quote}` };
       }),
     );
-    changes.push(...withoutSetext(state, lines, skip));
   } else if (action === "noList") {
     changes.push(
-      ...rewritePrefixes(state, lines, (line) => {
+      ...rewritePrefixes(state, editable, (line) => {
         const base = line.setext
           ? withHeading(withoutHeading(line.prefix), line.setext)
           : line.prefix;
         return withoutList(base);
       }),
     );
-    changes.push(...withoutSetext(state, lines, skip));
   } else if (action === "bulletList" || action === "taskList") {
     const kind = action === "bulletList" ? "ul" : "task";
-    const allUl = lines.every((line) => line.prefix.list?.kind === "ul");
-    const allTask = lines.every((line) => line.prefix.list?.kind === "task");
+    const allUl = editable.every((line) => line.prefix.list?.kind === "ul");
+    const allTask = editable.every((line) => line.prefix.list?.kind === "task");
     changes.push(
-      ...rewritePrefixes(state, lines, (line) => {
+      ...rewritePrefixes(state, editable, (line) => {
         const base = line.setext
           ? withHeading(withoutHeading(line.prefix), line.setext)
           : line.prefix;
         if (kind === "ul") {
           if (allUl) return withoutList(base);
-          if (allTask) return withList(base, "ul", 1);
           return withList(base, "ul", 1);
         }
         if (allTask) return withList(base, "ul", 1);
         return withList(base, "task", 1);
       }),
     );
-    changes.push(...withoutSetext(state, lines, skip));
   } else if (action === "orderedList") {
-    const allOl = lines.every((line) => line.prefix.list?.kind === "ol");
+    const allOl = editable.every((line) => line.prefix.list?.kind === "ol");
     let counter = 1;
     changes.push(
-      ...rewritePrefixes(state, lines, (line) => {
+      ...rewritePrefixes(state, editable, (line) => {
         const base = line.setext
           ? withHeading(withoutHeading(line.prefix), line.setext)
           : line.prefix;
@@ -298,8 +291,9 @@ export function applyBlockFormat(state: EditorState, action: BlockAction): Trans
         return list;
       }),
     );
-    changes.push(...withoutSetext(state, lines, skip));
   }
+
+  changes.push(...[...deleted].map((number) => deleteLine(state.doc, number)));
 
   if (changes.length === 0) return null;
   changes.sort((a, b) => a.from - b.from || a.to - b.to);

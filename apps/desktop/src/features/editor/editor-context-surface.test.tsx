@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { openContextMenuAtCaret } from "./contextMenuHandle";
 import { ToastProvider } from "../../components/ToastHost";
-import { EditorContextSurface } from "./EditorContextSurface";
+import { EditorContextSurface, posAtCoordsWithSide } from "./EditorContextSurface";
 import { EditorSession } from "./EditorSession";
 
 function setup(doc = "# Hello\n\nbody\n") {
@@ -36,6 +36,37 @@ afterEach(() => {
 });
 
 describe("EditorContextSurface", () => {
+  it("reads the right side of a widget when the pointer hits a widget buffer", () => {
+    const context = setup();
+    const { editor } = context;
+    try {
+      vi.spyOn(editor, "posAtCoords").mockReturnValue(3);
+      const widget = document.createElement("span");
+      widget.className = "cm-widgetBuffer";
+      document.body.append(widget);
+      const hit = vi.fn(() => widget);
+      Object.defineProperty(document, "elementFromPoint", { configurable: true, value: hit });
+      expect(posAtCoordsWithSide(editor, 10, 10)).toEqual({ pos: 3, assoc: 1 });
+
+      hit.mockReturnValue(document.body);
+      vi.spyOn(editor, "coordsAtPos").mockReturnValue({
+        left: 0,
+        right: 10,
+        top: 0,
+        bottom: 10,
+        width: 10,
+        height: 10,
+        x: 0,
+        y: 0,
+      } as DOMRect);
+      expect(posAtCoordsWithSide(editor, 9, 10)).toEqual({ pos: 3, assoc: 1 });
+      expect(posAtCoordsWithSide(editor, 1, 10)).toEqual({ pos: 3, assoc: -1 });
+      widget.remove();
+    } finally {
+      teardown(context);
+    }
+  });
+
   it("opens on prose right-click and keeps a selection containing the pointer", async () => {
     const context = setup();
     const { editor } = context;
@@ -60,6 +91,26 @@ describe("EditorContextSurface", () => {
       vi.spyOn(editor, "posAtCoords").mockReturnValue(6);
       fireEvent.mouseDown(editor.contentDOM, { button: 2, clientX: 40, clientY: 50 });
       expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    } finally {
+      teardown(context);
+    }
+  });
+
+  it("drops an open menu when the next right-click lands in a native region", async () => {
+    const doc = "prose\n\n```\ncode\n```\n";
+    const context = setup(doc);
+    const { editor } = context;
+    try {
+      const coords = vi.spyOn(editor, "posAtCoords").mockReturnValue(1);
+      fireEvent.mouseDown(editor.contentDOM, { button: 2, clientX: 40, clientY: 50 });
+      await screen.findByRole("menu");
+
+      coords.mockReturnValue(doc.indexOf("code"));
+      fireEvent.mouseDown(editor.contentDOM, { button: 2, clientX: 40, clientY: 90 });
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+      const native = fireEvent.contextMenu(editor.contentDOM, { clientX: 40, clientY: 90 });
+      expect(native).toBe(true);
     } finally {
       teardown(context);
     }

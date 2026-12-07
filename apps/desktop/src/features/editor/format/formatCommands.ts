@@ -6,10 +6,12 @@ import {
   openExternalLink,
   readFormatState,
   type BlockAction,
+  type FormatRegion,
   type InlineFormat,
 } from "@qingmo/editor-core";
 
 import type { CommandDefinition, CommandMenuMetadata } from "../../commands/CommandRegistry";
+import { MAX_DOCUMENT_BYTES, textBytes, writeClipboard } from "../../../lib/clipboard";
 import type { IpcPort } from "../../../lib/ipc/port";
 import { openContextMenuAtCaret } from "../contextMenuHandle";
 import type { EditorSession } from "../EditorSession";
@@ -90,15 +92,38 @@ export interface FormatCommandDeps {
   t(key: string): string;
 }
 
-function inEditableRegion(session: EditorSession, readOnly: boolean): boolean {
+/**
+ * One region gate for every command predicate. The menu projects ~26 commands
+ * per open, so the last (state, head) answer is cached instead of re-parsing
+ * the context 26 times.
+ */
+let regionCache: {
+  state: EditorSession["editorState"];
+  head: number;
+  region: FormatRegion;
+} | null = null;
+
+function regionAt(session: EditorSession): FormatRegion | null {
   const view = session.attachedView;
-  if (!view || readOnly) return false;
+  if (!view) return null;
+  const head = view.state.selection.main.head;
+  if (regionCache?.state === view.state && regionCache.head === head) return regionCache.region;
   try {
-    const region = detectFormatContext(view.state, view.state.selection.main.head, -1).region;
-    return region === "prose" || region === "link";
+    const region = detectFormatContext(view.state, head, -1).region;
+    regionCache = { state: view.state, head, region };
+    return region;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function editableRegion(session: EditorSession, readOnly: boolean): FormatRegion | null {
+  return readOnly ? null : regionAt(session);
+}
+
+function inEditableRegion(session: EditorSession, readOnly: boolean): boolean {
+  const region = editableRegion(session, readOnly);
+  return region === "prose" || region === "link";
 }
 
 function selectedText(state: EditorSession["editorState"]): string {
@@ -134,35 +159,6 @@ function deleteRanges(state: EditorSession["editorState"]): { from: number; to: 
   return ranges.map((range) => ({ from: range.from, to: range.to }));
 }
 
-async function writeClipboard(ipc: IpcPort, text: string): Promise<boolean> {
-  try {
-    await ipc.clipboardWriteText(text);
-    return true;
-  } catch {
-    // Fall through to web APIs.
-  }
-  try {
-    await navigator.clipboard?.writeText(text);
-    return true;
-  } catch {
-    // Fall through to the textarea shim.
-  }
-  try {
-    const textarea = document.createElement("textarea");
-    textarea.value = text;
-    textarea.readOnly = true;
-    textarea.style.position = "fixed";
-    textarea.style.opacity = "0";
-    document.body.append(textarea);
-    textarea.select();
-    const ok = typeof document.execCommand === "function" && document.execCommand("copy");
-    textarea.remove();
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Builds the format command table. Registration order and menu metadata are
  * fixed here so the menu, palette, toolbar and keybindings stay one source.
@@ -183,7 +179,7 @@ export function buildFormatCommands({
       titleKey: INLINE_TITLES[format],
       category: "commands:category.format",
       keybinding: INLINE_KEYS[format],
-      when: () => hasView() && !readOnly(),
+      when: () => inEditableRegion(session, readOnly()),
       menu: MENU_ACTIONS[`format.${format}`],
       toolbar: { group: "inline", order: INLINE.indexOf(format) + 1 },
       run: () => {
@@ -196,7 +192,7 @@ export function buildFormatCommands({
     id: "format.clear",
     titleKey: "commands:format.clear",
     category: "commands:category.format",
-    when: () => hasView() && !readOnly(),
+    when: () => inEditableRegion(session, readOnly()),
     menu: MENU_ACTIONS["format.clear"],
     toolbar: { group: "clear", order: 1 },
     run: () => {
@@ -210,7 +206,16 @@ export function buildFormatCommands({
       titleKey: command.title,
       category: "commands:category.format",
       ...(command.key ? { keybinding: command.key } : {}),
-      when: () => inEditableRegion(session, readOnly()),
+      when: () => {
+        const region = editableRegion(session, readOnly());
+        // Removing a fence is only reachable from inside it, where the region
+        // gate for every other block command says no.
+        return (
+          region === "prose" ||
+          region === "link" ||
+          (command.action === "codeBlock" && region === "codeBlock")
+        );
+      },
       menu: MENU_ACTIONS[command.id],
       run: () => {
         session.edit((state) => applyFormatCommand(state, command.action));
@@ -267,7 +272,7 @@ export function buildFormatCommands({
       if (!view) return;
       const link = readFormatState(view.state).link;
       if (!link) return;
-      if (!(await writeClipboard(ipc, link.href))) {
+      if (!(await writeClipboard(link.href, ipc))) {
         pushToast(t("editor:contextMenu.clipboardError"));
       }
     },
@@ -282,7 +287,7 @@ export function buildFormatCommands({
     run: async () => {
       const view = session.attachedView;
       if (!view) return;
-      if (!(await writeClipboard(ipc, selectedText(view.state)))) {
+      if (!(await writeClipboard(selectedText(view.state), ipc))) {
         pushToast(t("editor:contextMenu.clipboardError"));
       }
     },
@@ -298,12 +303,17 @@ export function buildFormatCommands({
       const view = session.attachedView;
       if (!view) return;
       const text = selectedText(view.state);
-      if (!(await writeClipboard(ipc, text))) {
+      if (!(await writeClipboard(text, ipc))) {
         pushToast(t("editor:contextMenu.clipboardError"));
         return;
       }
-      const ranges = deleteRanges(view.state);
-      session.edit({ changes: ranges.map((range) => ({ ...range, insert: "" })) });
+      // Build the deletion from the live state: the clipboard await is a
+      // window in which the document can change.
+      const applied = session.edit((state) => ({
+        changes: deleteRanges(state).map((range) => ({ ...range, insert: "" })),
+        userEvent: "input.cut",
+      }));
+      if (!applied) pushToast(t("editor:contextMenu.clipboardError"));
     },
   });
 
@@ -326,6 +336,18 @@ export function buildFormatCommands({
         text = await ipc.clipboardReadText();
       } catch {
         pushToast(t("editor:contextMenu.clipboardError"));
+        return;
+      }
+      if (text === "") {
+        // Empty text/plain (empty cell, empty line) would otherwise delete the
+        // selection without inserting anything.
+        pushToast(t("editor:contextMenu.clipboardEmpty"));
+        return;
+      }
+      if (textBytes(text) > MAX_DOCUMENT_BYTES) {
+        // Save and Save As both reject oversized documents; warn before the
+        // paste makes the file permanently unsaveable.
+        pushToast(t("errors:FILE_TOO_LARGE"));
         return;
       }
       session.edit((state) => {
@@ -365,7 +387,11 @@ export function buildFormatCommands({
     titleKey: "commands:editor.contextMenu",
     category: "commands:category.app",
     extraKeybindings: ["Shift+F10", "ContextMenu"],
-    when: () => inEditableRegion(session, false),
+    // Opening the menu is read-only safe; only the region gate applies.
+    when: () => {
+      const region = regionAt(session);
+      return region === "prose" || region === "link";
+    },
     run: () => {
       openContextMenuAtCaret();
     },

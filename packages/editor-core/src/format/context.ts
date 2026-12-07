@@ -2,6 +2,7 @@ import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import type { SyntaxNode } from "@lezer/common";
 
+import { SYNTAX_TREE_BUDGET_MS } from "../limits";
 import { commentBlockPreview } from "../live-preview/comment-blocks";
 import { codeBlockPreview } from "../live-preview/code-blocks";
 import { detailsBlockPreview } from "../live-preview/details";
@@ -59,7 +60,9 @@ export interface FormatState {
   heading: 0 | 1 | 2 | 3 | 4 | 5 | 6 | "mixed";
   list: "none" | "ul" | "ol" | "task" | "mixed";
   quote: boolean | "mixed";
+  /** Every selection head sits in a fenced or indented code block. */
   inCodeBlock: boolean;
+  /** Link at the main selection; falls back to the first range that has one. */
   link: FormatLink | null;
 }
 
@@ -125,44 +128,22 @@ function linkAt(state: EditorState, node: SyntaxNode): FormatLink | null {
   };
 }
 
-/** Marks lines that sit inside a backtick or tilde fence, including fences. */
-function fencedLines(state: EditorState, until: number): boolean[] {
-  const flags = new Array<boolean>(state.doc.lines + 1).fill(false);
-  let fence: "`" | "~" | null = null;
-  let length = 0;
-  for (let number = 1; number <= state.doc.lines && number <= until; number += 1) {
-    const text = state.doc.line(number).text;
-    const match = /^[ \t]*(`{3,}|~{3,})/.exec(text);
-    if (fence === null) {
-      if (match) {
-        const marker = match[1] ?? "";
-        fence = marker.charAt(0) as "`" | "~";
-        length = marker.length;
-        flags[number] = true;
-      }
-      continue;
-    }
-    flags[number] = true;
-    if (match) {
-      const marker = match[1] ?? "";
-      if (marker.charAt(0) === fence && marker.length >= length) {
-        fence = null;
-        length = 0;
-      }
-    }
-  }
-  return flags;
-}
-
-/** Finds a `$$` fence pair around the line, skipping fenced code lines. */
+/**
+ * Finds a `$$` fence pair around the line. Code fences are already caught by
+ * `codeBlockPreview` before this runs, so their ranges are reused instead of
+ * rescanning every line of the document.
+ */
 function insideMathFence(state: EditorState, pos: number): boolean {
   const { doc } = state;
   const line = doc.lineAt(pos);
   if (line.text.trim() === "$$") return true;
   const limit = 200;
-  const fences = fencedLines(state, line.number + limit);
-  const isDelimiter = (number: number): boolean =>
-    !fences[number] && doc.line(number).text.trim() === "$$";
+  const code = state.field(codeBlockPreview, false)?.ranges ?? [];
+  const isDelimiter = (number: number): boolean => {
+    const candidate = doc.line(number);
+    if (candidate.text.trim() !== "$$") return false;
+    return !code.some((range) => range.from <= candidate.to && range.to >= candidate.from);
+  };
 
   let opening = -1;
   for (let number = line.number - 1; number >= 1 && number >= line.number - limit; number -= 1) {
@@ -212,12 +193,16 @@ export function detectFormatContext(
 
   const table = state.field(tableBlockPreview, false);
   if (table) {
+    // `blocked` and `gated` are exact table bodies; only HTML tables keep the
+    // extra neighbouring-line tolerance because their Lezer block can span it.
+    if (intersects(table.blocked, lineFrom, lineTo) || intersects(table.gated, lineFrom, lineTo)) {
+      return { region: "table", pos: clamped, link: null };
+    }
     const previous = line.number > 1 ? state.doc.line(line.number - 1) : line;
     const next = line.number < state.doc.lines ? state.doc.line(line.number + 1) : line;
     if (
-      intersects(table.ranges, lineFrom, lineTo) ||
-      intersects(table.ranges, previous.from, previous.to) ||
-      intersects(table.ranges, next.from, next.to)
+      intersects(table.gated, previous.from, previous.to) ||
+      intersects(table.gated, next.from, next.to)
     ) {
       return { region: "table", pos: clamped, link: null };
     }
@@ -249,7 +234,9 @@ export function detectFormatContext(
     return { region: "mathBlock", pos: clamped, link: null };
   }
 
-  ensureSyntaxTree(state, clamped, 50);
+  // Cold parses get one frame-slice; if the tree does not reach the cursor in
+  // time, the partial tree still resolves and unresolvable text stays prose.
+  ensureSyntaxTree(state, clamped, SYNTAX_TREE_BUDGET_MS);
   const tree = syntaxTree(state);
   let link: FormatLink | null = null;
   for (let node: SyntaxNode | null = tree.resolveInner(clamped, assoc); node; node = node.parent) {
@@ -284,7 +271,7 @@ const INLINE_NAMES: ReadonlyMap<string, InlineFormat> = new Map(
 );
 
 function inlineMarksAt(state: EditorState, pos: number): Set<InlineFormat> {
-  ensureSyntaxTree(state, pos, 50);
+  ensureSyntaxTree(state, pos, SYNTAX_TREE_BUDGET_MS);
   const found = new Set<InlineFormat>();
   for (
     let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1);
@@ -305,7 +292,10 @@ function mergeValue<T>(values: readonly T[], fallback: T): T | "mixed" {
 
 function lineNumbers(state: EditorState, from: number, to: number): number[] {
   const first = state.doc.lineAt(from).number;
-  const last = state.doc.lineAt(to).number;
+  let last = state.doc.lineAt(to).number;
+  // A selection ending exactly at the start of the next line does not cover
+  // it; block formatting uses the same rule for its ranges.
+  if (from !== to && last > first && state.doc.line(last).from === to) last -= 1;
   const numbers: number[] = [];
   for (let number = first; number <= last; number += 1) numbers.push(number);
   return numbers;
@@ -335,22 +325,45 @@ export function readFormatState(state: EditorState): FormatState {
   const quotes: boolean[] = [];
   let inlineAvailable = false;
   let link: FormatLink | null = null;
+  let mainLink: FormatLink | null = null;
+  let inCodeBlock = true;
+  const main = state.selection.main;
 
   for (const range of ranges) {
     const head = Math.max(0, Math.min(range.head, state.doc.length));
     const context = detectFormatContext(state, head, -1);
     link ??= context.link;
+    if (range === main) mainLink = context.link;
+    inCodeBlock &&= context.region === "codeBlock";
     const mark = inlineMarksAt(state, head);
     for (const format of mark) inlineValues[format].push("on");
 
     const numbers = lineNumbers(state, range.from, range.to);
-    for (const number of numbers) {
+    const entries = numbers.map((number) => {
       const line = state.doc.line(number);
       const { prefix, text } = prefixFor(state, number);
-      const setext = detectSetext(state.doc, number, text, prefix.heading !== null);
-      headings.push(prefix.heading?.level ?? setext?.level ?? 0);
-      lists.push((prefix.list?.kind ?? "none") as "none" | "ul" | "ol" | "task");
-      quotes.push(prefix.quote.length > 0);
+      return {
+        number,
+        line,
+        prefix,
+        setext: detectSetext(state.doc, number, text, prefix.heading !== null),
+      };
+    });
+    const underlines = new Set<number>();
+    for (let index = 1; index < entries.length; index += 1) {
+      const previous = entries[index - 1];
+      const entry = entries[index];
+      if (previous?.setext && entry?.number === previous.number + 1) {
+        underlines.add(entry.number);
+      }
+    }
+
+    for (const { number, line, prefix, setext } of entries) {
+      if (!underlines.has(number)) {
+        headings.push(prefix.heading?.level ?? setext?.level ?? 0);
+        lists.push((prefix.list?.kind ?? "none") as "none" | "ul" | "ol" | "task");
+        quotes.push(prefix.quote.length > 0);
+      }
 
       if (range.empty) {
         inlineAvailable = true;
@@ -378,9 +391,7 @@ export function readFormatState(state: EditorState): FormatState {
     heading: mergeValue(headings, 0) as FormatState["heading"],
     list: mergeValue(lists, "none") as FormatState["list"],
     quote: mergeValue(quotes, false) as FormatState["quote"],
-    inCodeBlock: ranges.every(
-      (range) => detectFormatContext(state, range.head, -1).region === "codeBlock",
-    ),
-    link,
+    inCodeBlock,
+    link: mainLink ?? link,
   };
 }

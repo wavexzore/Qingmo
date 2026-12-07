@@ -7,12 +7,13 @@
  * `source`  > 2_000_000 units: Live Preview is disabled entirely.
  *
  * The full boundary is 400_000, not 200_000, because generated API references
- * (one table per endpoint, ~250 tables at 240 KB) sit just past the old line
- * and lost every block widget. At 211_761 units the block fields cost ~13 ms
- * per keystroke, which still fits a frame; the bounds below keep 1 MiB
- * documents on inline-only preview.
+ * (one table per endpoint, 600+ tables at 300 KB) sit just past the old line
+ * and lost every block widget. Measured on that shape: ~37 ms per keystroke at
+ * 240 KB and ~40 ms at 399 KB (browser, warmed), so full-tier typing runs over
+ * a frame; 401 KB drops to ~8 ms as partial. Keep the bounds below so 1 MiB
+ * documents stay on inline-only preview.
  *
- * `MAX_FILE_BYTES` deliberately does not live here: Rust owns the 10MiB
+ * `MAX_FILE_BYTES` deliberately does not live here: Rust owns the 16MiB
  * read/write limit, while this module only decides whether preview decoration
  * is affordable.
  */
@@ -44,11 +45,12 @@ export const SYNTAX_TREE_BUDGET_MS = 8;
 export const MAX_LINE_UNITS = 10_000;
 
 /**
- * Outline affordability and work-budget constants. These intentionally do not
- * alias `PREVIEW_FULL_MAX_UNITS`: the TOC still owns its 200k empty state and
- * preview may change independently.
+ * Outline affordability and work-budget constants. The scan bound tracks
+ * `PREVIEW_FULL_MAX_UNITS` so a document does not get block widgets while its
+ * table of contents silently stops halfway. It stays a separate constant
+ * because the outline owns its own chunked parser and may drift.
  */
-export const OUTLINE_SCAN_MAX_UNITS = 200_000;
+export const OUTLINE_SCAN_MAX_UNITS = 400_000;
 export const OUTLINE_SAFETY_MAX_ENTRIES = 5_000;
 export const OUTLINE_PANEL_MAX_ENTRIES = 500;
 export const OUTLINE_PARSE_CHUNK_UNITS = 50_000;

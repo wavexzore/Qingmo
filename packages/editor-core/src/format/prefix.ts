@@ -44,8 +44,6 @@ export function parseLinePrefix(text: string): ParsedLinePrefix {
       : { kind: "ul", marker: ul, gap: groups.ulGap ?? " " };
   } else if (ol) {
     list = { kind: "ol", marker: ol, gap: groups.olGap ?? " " };
-  } else if (task) {
-    list = { kind: "task", marker: task, gap: groups.taskGap ?? "" };
   }
 
   const heading = hash
@@ -122,9 +120,40 @@ export function isSetextUnderline(text: string): 1 | 2 | null {
   return null;
 }
 
+function quoteDepth(quote: string): number {
+  return quote.replace(/[^>]/g, "").length;
+}
+
+/**
+ * Returns the level and content offset of an underline line when that line can
+ * underline `source`. The line must stay in the same quote depth and must not
+ * start a new list item; its own quote/indent prefix is skipped.
+ */
+function underlineAt(
+  source: ParsedLinePrefix,
+  sourceContent: string,
+  underlineText: string,
+): { level: 1 | 2; start: number } | null {
+  if (source.heading || sourceContent.trim() === "") return null;
+  const underline = parseLinePrefix(underlineText);
+  if (quoteDepth(underline.quote) !== quoteDepth(source.quote) || underline.list) return null;
+  const gap = /^[ \t]*/.exec(underlineText.slice(underline.end))?.[0].length ?? 0;
+  const start = underline.end + gap;
+  // The underline may sit up to three columns deeper than the heading text
+  // starts; beyond that Markdown reads it as a paragraph continuation.
+  if (start < source.end || start - source.end > 3) return null;
+  const level = isSetextUnderline(underlineText.slice(start));
+  return level === null ? null : { level, start };
+}
+
 /**
  * Detects a Setext underline directly below `lineNumber`. Pure prefix lines,
  * empty lines and ATX headings are not Setext candidates.
+ *
+ * The underline has to belong to the same block, so `- item\n---` and
+ * `> quote\n---` stay thematic breaks while `> Title\n> ---` is a heading.
+ * An existing header mark is not paragraph text and cannot carry its own
+ * underline either.
  */
 export function detectSetext(
   doc: Text,
@@ -135,7 +164,23 @@ export function detectSetext(
   if (hasAtxHeading || textAfterPrefix.trim() === "" || lineNumber >= doc.lines) {
     return null;
   }
+  const currentPrefix = parseLinePrefix(doc.line(lineNumber).text);
+  if (lineNumber > 1) {
+    const previous = doc.line(lineNumber - 1);
+    const previousPrefix = parseLinePrefix(previous.text);
+    if (
+      underlineAt(
+        previousPrefix,
+        previous.text.slice(previousPrefix.end),
+        doc.line(lineNumber).text,
+      ) !== null
+    ) {
+      return null;
+    }
+  }
+
   const next = doc.line(lineNumber + 1);
-  const level = isSetextUnderline(next.text);
-  return level ? { level, from: next.from, to: next.to } : null;
+  const underline = underlineAt(currentPrefix, textAfterPrefix, next.text);
+  if (underline === null) return null;
+  return { level: underline.level, from: next.from, to: next.to };
 }

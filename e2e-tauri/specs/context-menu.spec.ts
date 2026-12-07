@@ -1,4 +1,4 @@
-import { browser, $, expect } from "@wdio/globals";
+import { browser, $ } from "@wdio/globals";
 import { execFileSync } from "node:child_process";
 
 import { readFixture, resetFixture } from "./helpers";
@@ -56,7 +56,9 @@ async function openMenu(): Promise<void> {
 }
 
 describe("real Tauri format context menu", () => {
-  before(async () => {
+  // Each case re-seeds: the old single `before` made the paste case depend on
+  // the bold case having run first.
+  beforeEach(async () => {
     await resetFixture();
   });
 
@@ -89,6 +91,5 @@ describe("real Tauri format context menu", () => {
       timeout: 15_000,
       timeoutMsg: "the clipboard text never reached the fixture",
     });
-    expect(readFixture()).toContain("**base**");
   });
 });

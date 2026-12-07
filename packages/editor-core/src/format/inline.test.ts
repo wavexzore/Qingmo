@@ -61,8 +61,44 @@ describe("applyInlineFormat wrapping", () => {
   });
 
   it("escapes markers that touch the content edges", () => {
-    expect(run("*a*", { anchor: 0, head: 3 }, "bold")?.text).toBe("**\\*a\\***");
+    expect(run("a *", { anchor: 0, head: 3 }, "bold")?.text).toBe("**a \\***");
     expect(run("`a`", { anchor: 0, head: 3 }, "strike")?.text).toBe("~~`a`~~");
+  });
+
+  it("reuses structural marks instead of escaping them", () => {
+    expect(run("*a*", { anchor: 0, head: 3 }, "bold")?.text).toBe("***a***");
+    expect(run("**a**", { anchor: 0, head: 5 }, "italic")?.text).toBe("***a***");
+  });
+
+  it("re-wraps a half-covered closing marker instead of escaping it", () => {
+    expect(run("**bold** plain", { anchor: 6, head: 14 }, "bold")?.text).toBe("**bold plain**");
+  });
+
+  it("re-wraps a half-covered opening marker instead of escaping it", () => {
+    expect(run("plain **bold**", { anchor: 0, head: 8 }, "bold")?.text).toBe("**plain bold**");
+  });
+
+  it("re-wraps a mark that spans lines once", () => {
+    expect(run("**a\nb**", { anchor: 0, head: 6 }, "bold")?.text).toBe("a\nb");
+  });
+
+  it("moves the caret after an escaped close marker", () => {
+    expect(run("a *", { anchor: 0, head: 3 }, "bold")).toEqual({
+      text: "**a \\***",
+      from: 2,
+      to: 8,
+    });
+  });
+
+  it("wraps a 600 line selection line by line", () => {
+    const doc = Array.from({ length: 600 }, (_, index) => `line ${index}`).join("\n");
+    const result = run(doc, { anchor: 0, head: doc.length }, "bold");
+    expect(result?.text).toBe(
+      doc
+        .split("\n")
+        .map((line) => `**${line}**`)
+        .join("\n"),
+    );
   });
 
   it("keeps surrounding whitespace outside the markers", () => {
@@ -80,6 +116,23 @@ describe("applyInlineFormat wrapping", () => {
 
   it("wraps the word under an empty caret", () => {
     expect(run("hello world", { anchor: 3, head: 3 }, "bold")?.text).toBe("**hello** world");
+  });
+
+  it("moves an empty caret out of a heading or list prefix", () => {
+    expect(run("# title", { anchor: 0, head: 0 }, "bold")?.text).toBe("# **title**");
+    expect(run("# title", { anchor: 1, head: 1 }, "bold")?.text).toBe("# **title**");
+    expect(run("- item", { anchor: 0, head: 0 }, "bold")?.text).toBe("- **item**");
+    expect(run("- item", { anchor: 1, head: 1 }, "bold")?.text).toBe("- **item**");
+  });
+
+  it("jumps over a marker run under an empty caret", () => {
+    expect(run("**bold**", { anchor: 0, head: 0 }, "bold")?.text).toBe("bold");
+    expect(run("**bold**", { anchor: 8, head: 8 }, "bold")?.text).toBe("bold");
+    expect(run("****", { anchor: 0, head: 0 }, "bold")).toEqual({
+      text: "****",
+      from: 2,
+      to: 2,
+    });
   });
 
   it("inserts empty markers and centers the caret when no word exists", () => {
@@ -151,6 +204,12 @@ describe("applyInlineUnwrapAll", () => {
     expect(spec && state.update(spec).state.doc.toString()).toBe("a b c");
   });
 
+  it("strips the trailing escape layer of a closing marker", () => {
+    const state = createEditorState({ doc: "**\\*a\\***", selection: { anchor: 0, head: 9 } });
+    const spec = applyInlineUnwrapAll(state);
+    expect(spec && state.update(spec).state.doc.toString()).toBe("*a*");
+  });
+
   it("returns null when nothing is marked", () => {
     const state = createEditorState({ doc: "plain", selection: { anchor: 0, head: 5 } });
     expect(applyInlineUnwrapAll(state)).toBeNull();
@@ -182,6 +241,15 @@ describe("applyLink", () => {
   it("folds newlines and unescapes brackets in labels", () => {
     expect(link("a\nb", 0, 3)?.text).toBe("[a b](url)");
     expect(link("\\[x\\]", 0, 5)?.text).toBe("[[x]](url)");
+  });
+
+  it("escapes unbalanced brackets in labels", () => {
+    expect(link("a]b", 0, 3)?.text).toBe("[a\\]b](url)");
+    expect(link("a[b", 0, 3)?.text).toBe("[a\\[b](url)");
+  });
+
+  it("downgrades an existing link inside the new label", () => {
+    expect(link("see [x](y)", 0, 10)?.text).toBe("[see \\[x\\](y)](url)");
   });
 
   it("edits the label of a link without an href", () => {

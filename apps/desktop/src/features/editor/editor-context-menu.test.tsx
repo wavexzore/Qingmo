@@ -106,11 +106,14 @@ describe("EditorContextMenu", () => {
         "aria-disabled",
         "true",
       );
-      fireEvent.click(screen.getByRole("menuitem", { name: "段落" }));
-      expect(screen.getByRole("menuitem", { name: /代码块/ })).toHaveAttribute(
-        "aria-disabled",
-        "true",
-      );
+      // Every child is disabled, so the parent reports it and no longer opens.
+      const paragraph = screen.getByRole("menuitem", { name: "段落" });
+      expect(paragraph).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(paragraph);
+      expect(screen.queryByRole("menuitem", { name: /代码块/ })).toBeNull();
+
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: "ArrowRight" });
+      expect(screen.queryByRole("menuitem", { name: /代码块/ })).toBeNull();
     } finally {
       context.cleanup();
     }

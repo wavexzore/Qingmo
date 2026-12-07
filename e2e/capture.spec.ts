@@ -33,10 +33,11 @@ test("capture", async ({ page }) => {
   await page.screenshot({ path: "docs/todo/editor-context-menu/evidence/menu-light.png" });
 
   await emitMenuAction(page, "theme.dark");
-  await page.waitForTimeout(150);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.screenshot({ path: "docs/todo/editor-context-menu/evidence/menu-dark.png" });
   await emitMenuAction(page, "theme.light");
   await page.keyboard.press("Escape");
+  await expect(page.locator("[data-qm-menu]")).toBeHidden();
 
   await page
     .locator(".cm-line")
@@ -47,6 +48,7 @@ test("capture", async ({ page }) => {
   await page.screenshot({ path: "docs/todo/editor-context-menu/evidence/toolbar-light.png" });
 
   await page.keyboard.press("Escape");
+  await expect(page.locator("[data-selection-toolbar]")).toBeHidden();
   await openApp(page, [{ path: READONLY_PATH, text: READONLY_TEXT, readOnlyReason: "mdx" }]);
   await openSeededFile(page, "readonly.mdx");
   const ro = await point(page, "read only");

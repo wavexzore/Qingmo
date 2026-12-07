@@ -187,17 +187,17 @@ blocker_policy: "遇到 blocked 时记录 B-###、失败证据、已尝试方案
 | T-ID | 任务 | Status | DependsOn | Evidence | Next |
 |---|---|---|---|---|---|
 | T-000 | 高保真原型与决策确认 | done | — | `prototype/context-menu.html`、14 张截图、Q 全 A | 作为 T-009/T-011 视觉基准 |
-| T-001 | 共享 Menu primitive 与定位算法 | done | T-000/Q-001/Q-007 | `packages/ui/src/{Menu,position}` 19 条 | 新增 `packages/ui` 组件与测试 |
-| T-002 | 工作区树菜单迁移 | done | T-001 | `VirtualWorkspaceTree.test.tsx` 23 条 | 替换内联菜单 |
+| T-001 | 共享 Menu primitive 与定位算法 | done | T-000/Q-001/Q-007 | `packages/ui/src/{Menu,position}.test.tsx` 29 条 | 新增 `packages/ui` 组件与测试 |
+| T-002 | 工作区树菜单迁移 | done | T-001 | `VirtualWorkspaceTree.test.tsx` 21 条 | 替换内联菜单 |
 | T-003 | 格式上下文/状态纯函数 | done | Q-004/Q-005 | `format/context.test.ts`、`prefix.test.ts` | 新增 `format/context.ts` |
-| T-004 | 行内格式算法 | done | T-003 | `format/inline.test.ts` 21 条 | 包裹/解包/转义/多选区 |
-| T-005 | 块格式算法 | done | T-003/T-004 | `format/block.test.ts` 22 条 | 前缀扫描/标题/列表/代码块 |
-| T-006 | `EditorSession.edit` 与右键选区 | done | T-003/T-004 | session 34 条、surface 7 条 | 单一 dispatch + IME 队列 |
+| T-004 | 行内格式算法 | done | T-003 | `format/inline.test.ts` 32 条 | 包裹/解包/转义/多选区 |
+| T-005 | 块格式算法 | done | T-003/T-004 | `format/block.test.ts` 30 条 | 前缀扫描/标题/列表/代码块 |
+| T-006 | `EditorSession.edit` 与右键选区 | done | T-003/T-004 | session 35 条、surface 9 条 | 单一 dispatch + IME 队列 |
 | T-007 | 剪贴板 IPC/插件 | done | Q-003 | clipboard 端口/fake/插件；`security_config` 7/7 | port/fake/tauri/capability |
 | T-008 | 命令注册、menu 元数据、i18n/快捷键 | done | T-004/T-005/T-006 | `formatCommands.test.ts` 等 | 单一命令源 |
 | T-009 | 右键菜单组件与守卫 | done | T-000/T-001/T-006/T-008 | `editor-context-menu.test.tsx` 7 条 | 集成/键盘/a11y，视觉对齐原型 |
 | T-010 | E2E、真机、全量验证与回填 | done | T-002/T-007/T-009/T-011 | C-004 6/6、C-005 2/2、C-999 | 全部质量门 |
-| T-011 | 选区悬浮格式栏 | done | T-000/T-008/T-009 | `selection-toolbar.test.tsx` 13 条 | 触发/定位/互斥/测试 |
+| T-011 | 选区悬浮格式栏 | done | T-000/T-008/T-009 | `selection-toolbar.test.tsx` 17 条 | 触发/定位/互斥/测试 |
 
 状态值只允许：`todo`、`in_progress`、`blocked`、`done`、`skipped`。
 
@@ -208,7 +208,7 @@ blocker_policy: "遇到 blocked 时记录 B-###、失败证据、已尝试方案
 | 类型 | 路径/对象 | 预期变更 | 状态 | 证据 |
 |---|---|---|---|---|
 | Code | `packages/ui/src/Menu.tsx`、`position.ts`、`index.ts` | 新增/导出 | done | none |
-| Code | `packages/ui/package.json`、`tsconfig.json`、`apps/desktop/package.json`、`pnpm-lock.yaml`、`apps/desktop/src/styles.css` | 依赖、DOM lib、`@source` | todo | none |
+| Code | `packages/ui/package.json`、`tsconfig.json`、`apps/desktop/package.json`、`pnpm-lock.yaml`、`apps/desktop/src/styles.css` | 依赖、DOM lib、`@source` | done | `packages/ui/package.json`、`e2e/context-menu.spec.ts` |
 | Code | `packages/editor-core/src/format/**` | 新增 | done | none |
 | Code | `apps/desktop/src/features/editor/format/**` | 新增 | done | none |
 | Code | `apps/desktop/src/features/editor/EditorContextMenu.tsx`、`EditorContextSurface.tsx` | 新增 | done | none |
@@ -222,7 +222,7 @@ blocker_policy: "遇到 blocked 时记录 B-###、失败证据、已尝试方案
 | Code | `src-tauri/Cargo.toml`、`lib.rs`、`capabilities/default.json` | 修改（剪贴板插件） | done | none |
 | Prototype | `prototype/context-menu.html`、`prototype/preview-*.png` | 高保真视觉基准 | done | `prototype/README.md` |
 | Test | 对应 `*.test.ts(x)`、`e2e/context-menu.spec.ts`、`e2e-tauri/specs/context-menu.spec.ts` | 新增 | done | none |
-| i18n | `zh-CN.ts`、`en.ts` | 修改（`commands:format.*`、`editor:contextMenu.*`） | todo | none |
+| i18n | `zh-CN.ts`、`en.ts` | 修改（`commands:format.*`、`editor:contextMenu.*`） | done | `i18n.test.ts` key 对齐 |
 | Doc | `README/01/02/03/04/05`、`research/*` | 已创建 | done | 本目录（docs 被 `.gitignore` 忽略，提交需 `git add -f docs/todo/editor-context-menu`） |
 
 ---
@@ -405,4 +405,4 @@ pnpm ci:web && pnpm ci:rust && pnpm ci:generated
 | 2026-11-18T21:55:00+08:00 | 澄清字号/首字下沉非 Markdown，仅展示层；新增 NEXT-008 与原型边界说明 | OpenCode | `04 §5.12`、`03 §8` |
 | 2026-11-19 | 决定首字下沉/字号不纳入本轮，保持标准 Markdown；D-023、NEXT-008 记录 | 维护者 | `04 §2.4/§14` |
 | 2026-11-19 | 计划/原型一致性审计：下沉改为原型压测、H1 为生产大字号；修截图数、评审计数、T-000 步骤与 T-011 验收 | OpenCode | `01 T-000/T-011`、`02 E-016`、`05 R7` |
-| 2026-11-19T11:35 | T-001 ~ T-011 全部实施完成；单测 1028 条、Chromium E2E 6/6、真机 2/2、ci:web/ci:rust/ci:generated 全绿；VERDICT PASS | OpenCode | `02 §2-§6` |
+| 2026-11-19T11:35 | T-001 ~ T-011 全部实施完成；单测 1083 条、Chromium E2E 9/9、真机 2/2、ci:web/ci:rust/ci:generated 全绿；VERDICT PASS | OpenCode | `02 §2-§6` |

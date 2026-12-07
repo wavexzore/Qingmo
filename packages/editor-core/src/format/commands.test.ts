@@ -23,6 +23,32 @@ describe("applyFormatCommand", () => {
   });
 });
 
+describe("applyFormatCommand inside a fence", () => {
+  it("wraps the fenced line so the desktop gate can hide it, while codeBlock unwraps", () => {
+    // The desktop menu/`when()` gate keeps inline commands off fenced text;
+    // the algorithm itself still treats the line as prose.
+    const doc = "```\nconst a = 1;\n```\n";
+    const from = doc.indexOf("const");
+    expect(apply(doc, from, from + 5, "bold")).toBe("```\n**const** a = 1;\n```\n");
+    expect(apply(doc, 0, doc.length, "codeBlock")).toBe("const a = 1;\n");
+  });
+});
+
+describe("applyFormatCommand clear", () => {
+  it("delegates clear to applyClearFormat with identical output", () => {
+    const doc = "> ## **bold** and `code`";
+    const state = createEditorState({ doc, selection: { anchor: 0, head: doc.length } });
+    const direct = applyClearFormat(state);
+    const viaDispatcher = applyFormatCommand(state, "clear");
+    expect(direct).not.toBeNull();
+    expect(viaDispatcher).not.toBeNull();
+    const directText = state.update(direct ?? {}).state.doc.toString();
+    const dispatcherText = state.update(viaDispatcher ?? {}).state.doc.toString();
+    expect(dispatcherText).toBe(directText);
+    expect(dispatcherText).toBe("bold and code");
+  });
+});
+
 describe("applyClearFormat", () => {
   it("clears block prefixes and inline marks in one transaction", () => {
     const state = createEditorState({

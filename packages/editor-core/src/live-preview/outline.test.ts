@@ -109,9 +109,9 @@ describe("headingOutline", () => {
     expect(outline.limitReason).toBe("count");
   });
 
-  it("limits a large document to the 200k prefix and reports size only when the tree covers it", () => {
+  it("limits a large document to the 400k prefix and reports size only when the tree covers it", () => {
     const prefix = "# Start\n\n";
-    const doc = `${prefix}${"x".repeat(OUTLINE_SCAN_MAX_UNITS)}# At 200k+\n`;
+    const doc = `${prefix}${"x".repeat(OUTLINE_SCAN_MAX_UNITS)}# At 400k+\n`;
     const state = stateFor(doc);
     const outline = readHeadingOutline(state);
 

@@ -26,6 +26,7 @@ export function applyFormatCommand(
   command: FormatCommand,
 ): TransactionSpec | null {
   if (command === "link") return applyLink(state);
+  if (command === "clear") return applyClearFormat(state);
   if ((INLINE_COMMANDS as readonly string[]).includes(command)) {
     return applyInlineFormat(state, command as InlineFormat);
   }

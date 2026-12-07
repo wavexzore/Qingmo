@@ -55,12 +55,49 @@ describe("headings", () => {
   it("toggles a matching Setext heading off", () => {
     expect(run("Title\n===\n", 0, 10, "heading1")).toBe("Title\n");
   });
+
+  it("sets every line to the pressed level while levels are mixed", () => {
+    expect(run("# a\n## b", 0, 8, "heading2")).toBe("## a\n## b");
+    expect(run("## a\n## b", 0, 8, "heading2")).toBe("a\nb");
+  });
+
+  it("ignores blank lines when deciding to toggle headings off", () => {
+    expect(run("# a\n\n# b", 0, 8, "heading1")).toBe("a\n\nb");
+    expect(run("# a\n\n## b", 0, 9, "heading2")).toBe("## a\n## \n## b");
+  });
+
+  it("keeps a thematic break below a list item", () => {
+    expect(run("- item\n---", 0, 6, "heading2")).toBe("- ## item\n---");
+    expect(run("1. i\n---", 0, 4, "heading2")).toBe("1. ## i\n---");
+  });
+
+  it("keeps a thematic break below a quote", () => {
+    expect(run("> quote\n---", 0, 7, "heading2")).toBe("> ## quote\n---");
+  });
+
+  it("detects a Setext underline inside a quote", () => {
+    expect(run("> T\n> ---", 0, 9, "heading2")).toBe("> T\n");
+    expect(run("> T\n> ===", 0, 9, "heading2")).toBe("> ## T\n");
+  });
+
+  it("clears a quoted Setext heading with its underline", () => {
+    expect(run("> T\n> ---", 0, 9, "clear")).toBe("T\n");
+  });
+
+  it("toggles a Setext heading within a mixed selection", () => {
+    expect(run("# a\nb\n---", 0, 9, "heading2")).toBe("## a\n## b\n");
+  });
 });
 
 describe("quotes and list removal", () => {
   it("adds and removes one quote layer", () => {
     expect(run("- a", 0, 3, "quote")).toBe("> - a");
     expect(run("> > - a", 0, 7, "quote")).toBe("> - a");
+  });
+
+  it("adds a single layer only to the unquoted lines of a mixed selection", () => {
+    expect(run("> a\nb", 0, 5, "quote")).toBe("> a\n> b");
+    expect(run("> a\n> b", 0, 7, "quote")).toBe("a\nb");
   });
 
   it("preserves heading and quote for noList", () => {
