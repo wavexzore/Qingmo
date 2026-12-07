@@ -154,10 +154,7 @@ function delimiterLines(doc: Text): LineSets {
       // Closing fences may repeat the opener's quote container and list
       // indentation, but a list marker inside a fence is content.
       const prefix = parseLinePrefix(raw);
-      const content = contentColumn(prefix, raw);
-      if (
-        closesFence(raw, fence.quoteDepth, fence.char, fence.run, fence.closerIndent)
-      ) {
+      if (closesFence(raw, fence.quoteDepth, fence.char, fence.run, fence.closerIndent)) {
         sets.delimiters.add(number);
         fence = null;
         continue;
