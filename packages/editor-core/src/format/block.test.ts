@@ -269,7 +269,12 @@ describe("code blocks", () => {
   });
 
   it("protects quoted, indented and list fences only up to the closer", () => {
-    for (const doc of ["> ```\n> code\n> ```\n\nafter", "  ```\n  a\n  ```\n\nafter", "- ```\n  a\n  ```\n\nafter"]) {
+    for (const doc of [
+      "> ```\n> code\n> ```\n\nafter",
+      "  ```\n  a\n  ```\n\nafter",
+      "- ```\n  a\n  ```\n\nafter",
+      "> $$\n> x\n> $$\n\nafter",
+    ]) {
       const state = createEditorState({ doc });
       expect([...protectedLines(state, 1, state.doc.lines)].sort((a, b) => a - b)).toEqual([
         1, 2, 3,

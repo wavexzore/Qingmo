@@ -54,7 +54,6 @@ function delimiterLines(doc: Text): LineSets {
   for (let index = 0; index < lines.length; index += 1) {
     const number = index + 1;
     const raw = lines[index]!;
-    const indented = raw.replace(/^[ \t]*/, "");
     if (fence) {
       // Closing fences may repeat the opener's quote container and list
       // indentation, but a list marker inside a fence is content.
@@ -90,7 +89,7 @@ function delimiterLines(doc: Text): LineSets {
       sets.delimiters.add(number);
       continue;
     }
-    if (indented.trim() === "$$") {
+    if (body.trim() === "$$") {
       math = !math;
       sets.delimiters.add(number);
       continue;
