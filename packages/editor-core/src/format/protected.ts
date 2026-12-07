@@ -64,7 +64,8 @@ function indentColumns(indent: string): number {
  * list whose content starts at or before this line's indent.
  */
 function isListContinuation(doc: Text, lineNumber: number, indent: number): boolean {
-  for (let number = lineNumber - 1; number >= 1; number -= 1) {
+  const stop = Math.max(1, lineNumber - 200);
+  for (let number = lineNumber - 1; number >= stop; number -= 1) {
     const text = doc.line(number).text;
     if (text.trim() === "") continue;
     const prefix = parseLinePrefix(text);
@@ -114,10 +115,7 @@ function delimiterLines(doc: Text): LineSets {
     const info = match ? body.slice(match[1]!.length) : "";
     const indent = indentColumns(prefix.indent);
     const indentedCode =
-      indent >= 4 &&
-      !prefix.list &&
-      !prefix.quote &&
-      !isListContinuation(doc, number, indent);
+      indent >= 4 && !prefix.list && !prefix.quote && !isListContinuation(doc, number, indent);
     if (
       match &&
       prefix.heading === null &&
